@@ -117,11 +117,33 @@ public static class MauiProgram
 
 		var app = builder.Build();
 
-		app.Services
-			.GetRequiredService<DatabaseInitializationService>()
-			.InitializeAsync()
-			.GetAwaiter()
-			.GetResult();
+		try
+		{
+			app.Services
+				.GetRequiredService<DatabaseInitializationService>()
+				.InitializeAsync()
+				.GetAwaiter()
+				.GetResult();
+		}
+		catch (Exception ex)
+		{
+#if DEBUG
+			System.Diagnostics.Debug.WriteLine($"Database initialization error: {ex.Message}");
+			System.Diagnostics.Debug.WriteLine($"Stack trace: {ex.StackTrace}");
+#endif
+			// Log to file for debugging
+			try
+			{
+				var logPath = Path.Combine(
+					FileSystem.AppDataDirectory,
+					"app-error.log");
+				File.AppendAllText(logPath, 
+					$"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Database initialization error: {ex}\n");
+			}
+			catch { }
+			
+			throw;
+		}
 
 		return app;
 	}

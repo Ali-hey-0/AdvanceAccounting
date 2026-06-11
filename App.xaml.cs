@@ -14,16 +14,27 @@ public partial class App : Application
 
 	protected override Window CreateWindow(IActivationState? activationState)
 	{
-		var window = new Window(new MainPage())
+		try
 		{
-			Title = "AdvancedAccounting",
-			Width = 1280,
-			Height = 800,
-			MinimumWidth = 1280,
-			MinimumHeight = 800
-		};
+			var window = new Window(new MainPage())
+			{
+				Title = "AdvancedAccounting",
+				Width = 1280,
+				Height = 800,
+				MinimumWidth = 1280,
+				MinimumHeight = 800
+			};
 
-		_windowService.Attach(window);
-		return window;
+			_windowService.Attach(window);
+			return window;
+		}
+		catch (Exception ex)
+		{
+#if DEBUG
+			System.Diagnostics.Debug.WriteLine($"Window creation error: {ex.Message}");
+			System.Diagnostics.Debug.WriteLine($"Stack trace: {ex.StackTrace}");
+#endif
+			throw;
+		}
 	}
 }
