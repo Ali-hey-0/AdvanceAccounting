@@ -1,0 +1,137 @@
+@inherits LocalizedComponentBase
+@inject LayoutService LayoutService
+
+<div class="flex h-full flex-col">
+    <div class="brand-row">
+        <div class="brand-mark">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 4h14v16H5z" />
+                <path d="M8 8h8M8 12h3M8 16h3M14 12h2M14 16h2" />
+            </svg>
+        </div>
+        <div class="brand-copy">
+            <p class="text-sm font-bold text-white">AdvancedAccounting</p>
+            <p class="text-xs text-slate-400">@T("AppName")</p>
+        </div>
+
+        <button class="sidebar-dock-button"
+                type="button"
+                aria-pressed="@LayoutService.IsSidebarCollapsed"
+                aria-label="@SidebarToggleLabel"
+                title="@SidebarToggleLabel"
+                @onclick="LayoutService.ToggleSidebarAsync">
+            @if (LayoutService.IsSidebarCollapsed)
+            {
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 5h16v14H4zM9 5v14M13 9l4 3-4 3" />
+                </svg>
+            }
+            else
+            {
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 5h16v14H4zM9 5v14M17 9l-4 3 4 3" />
+                </svg>
+            }
+        </button>
+    </div>
+
+    <nav class="nav-section" aria-label="@T("Workspace")">
+        <p class="nav-caption">@T("Workspace")</p>
+
+        <NavLink class="erp-nav-link"
+                 href=""
+                 Match="NavLinkMatch.All"
+                 title="@T("Dashboard")"
+                 data-tooltip="@T("Dashboard")"
+                 @onclick="NotifyNavigation">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z" />
+            </svg>
+            <span>@T("Dashboard")</span>
+        </NavLink>
+
+        <NavLink class="erp-nav-link"
+                 href="inventory"
+                 title="@T("Inventory")"
+                 data-tooltip="@T("Inventory")"
+                 @onclick="NotifyNavigation">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m4 7 8-4 8 4-8 4-8-4Z" />
+                <path d="m4 7 8 4 8-4M4 12l8 4 8-4M4 17l8 4 8-4" />
+            </svg>
+            <span>@T("Inventory")</span>
+        </NavLink>
+
+        <NavLink class="erp-nav-link"
+                 href="sales"
+                 title="@T("SalesInvoices")"
+                 data-tooltip="@T("SalesInvoices")"
+                 @onclick="NotifyNavigation">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" />
+                <path d="M9 8h6M9 12h6M9 16h3" />
+            </svg>
+            <span>@T("SalesInvoices")</span>
+        </NavLink>
+
+        <NavLink class="erp-nav-link"
+                 href="purchases"
+                 title="@T("PurchaseInvoices")"
+                 data-tooltip="@T("PurchaseInvoices")"
+                 @onclick="NotifyNavigation">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h16l-1 13H5L4 7Z" />
+                <path d="M8 7a4 4 0 0 1 8 0M8 12h8" />
+            </svg>
+            <span>@T("PurchaseInvoices")</span>
+        </NavLink>
+
+        <NavLink class="erp-nav-link"
+                 href="reports"
+                 title="@T("Reports")"
+                 data-tooltip="@T("Reports")"
+                 @onclick="NotifyNavigation">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 19V9M10 19V5M16 19v-7M22 19V3" />
+            </svg>
+            <span>@T("Reports")</span>
+        </NavLink>
+
+        <NavLink class="erp-nav-link"
+                 href="settings"
+                 title="@T("BackupSettings")"
+                 data-tooltip="@T("BackupSettings")"
+                 @onclick="NotifyNavigation">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.1A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.1A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1A1.7 1.7 0 0 0 15.4 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.16.38.37.72.6 1 .3.36.68.58 1.1.6h.1v4h-.1a1.7 1.7 0 0 0-1.7.4Z" />
+            </svg>
+            <span>@T("BackupSettings")</span>
+        </NavLink>
+    </nav>
+
+    <div class="sidebar-footer">
+        <div class="status-dot"></div>
+        <div>
+            <p class="text-xs font-semibold text-slate-200">
+                @T("LocalDatabase")
+            </p>
+            <p class="text-xs text-slate-500">@T("OfflineReady")</p>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public EventCallback OnNavigate { get; set; }
+
+    private string SidebarToggleLabel =>
+        LayoutService.IsSidebarCollapsed
+            ? T("ExpandSidebar")
+            : T("CollapseSidebar");
+
+    private Task NotifyNavigation()
+    {
+        return OnNavigate.InvokeAsync();
+    }
+}

@@ -1,0 +1,163 @@
+@inherits LocalizedLayoutComponentBase
+@inject LayoutService LayoutService
+@inject ThemeService ThemeService
+
+<div class="@GetRootClasses()"
+     dir="@LanguageService.Direction"
+     lang="@LanguageService.CurrentLanguage">
+    <WindowChrome />
+
+    <div class="erp-shell min-h-screen">
+        @if (_isSidebarOpen)
+        {
+            <button class="sidebar-overlay"
+                    type="button"
+                    aria-label="@T("CloseModal")"
+                    @onclick="CloseSidebar"></button>
+        }
+
+        <aside class="@GetSidebarClasses()">
+            <NavMenu OnNavigate="CloseSidebar" />
+        </aside>
+
+        <div class="app-content">
+            <header class="app-header">
+                <div class="flex items-center gap-3">
+                    <button class="icon-button mobile-only"
+                            type="button"
+                            aria-label="@T("Workspace")"
+                            @onclick="OpenSidebar">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M4 7h16M4 12h16M4 17h16" />
+                        </svg>
+                    </button>
+
+                    <div>
+                        <p class="app-header-title text-sm font-semibold">
+                            @T("AppName")
+                        </p>
+                        <p class="app-header-subtitle text-xs">
+                            @T("OfflineWorkspace")
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <div class="header-date">
+                        <span class="text-xs app-muted-text">
+                            @T("LocalDate")
+                        </span>
+                        <strong class="text-sm app-strong-text">
+                            @LanguageService.FormatDate(DateTime.Today)
+                        </strong>
+                    </div>
+
+                    <LanguageDropdown />
+
+                    <button class="icon-button"
+                            type="button"
+                            aria-label="@T("ToggleTheme")"
+                            title="@T("ToggleTheme")"
+                            @onclick="ToggleThemeAsync">
+                        @if (IsDarkTheme)
+                        {
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <circle cx="12" cy="12" r="4" />
+                                <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41" />
+                            </svg>
+                        }
+                        else
+                        {
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z" />
+                            </svg>
+                        }
+                    </button>
+                </div>
+            </header>
+
+            <main class="page-content">
+                @Body
+            </main>
+        </div>
+    </div>
+
+    <CommandPalette />
+    <NotificationCenter />
+</div>
+
+@code {
+    private bool _isSidebarOpen;
+
+    private bool IsDarkTheme =>
+        ThemeService.CurrentTheme.Id is "dark" or "midnight";
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        LayoutService.LayoutChanged += HandleLayoutChanged;
+        ThemeService.ThemeChanged += HandleThemeChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(
+        bool firstRender)
+    {
+        if (firstRender)
+        {
+            await ThemeService.InitializeAsync();
+        }
+
+        await base.OnAfterRenderAsync(firstRender);
+    }
+
+    private string GetRootClasses()
+    {
+        var classes =
+            $"erp-root language-{LanguageService.CurrentLanguage} " +
+            $"{LanguageService.FontCssClass} " +
+            $"theme-{ThemeService.CurrentTheme.Id}";
+
+        return LayoutService.IsSidebarCollapsed
+            ? $"{classes} sidebar-collapsed"
+            : classes;
+    }
+
+    private string GetSidebarClasses()
+    {
+        return _isSidebarOpen
+            ? "app-sidebar app-sidebar-open"
+            : "app-sidebar";
+    }
+
+    private void OpenSidebar()
+    {
+        _isSidebarOpen = true;
+    }
+
+    private void CloseSidebar()
+    {
+        _isSidebarOpen = false;
+    }
+
+    private Task ToggleThemeAsync()
+    {
+        return ThemeService.ToggleLightDarkAsync();
+    }
+
+    private void HandleLayoutChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleThemeChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public override void Dispose()
+    {
+        LayoutService.LayoutChanged -= HandleLayoutChanged;
+        ThemeService.ThemeChanged -= HandleThemeChanged;
+        base.Dispose();
+    }
+}

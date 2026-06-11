@@ -1,0 +1,108 @@
+@inherits LocalizedComponentBase
+@inject INotificationService NotificationService
+
+@if (_notifications.Count > 0)
+{
+    <aside class="notification-stack"
+           aria-live="polite"
+           aria-label="@T("Notifications")">
+        @foreach (var notification in _notifications)
+        {
+            <article class="@GetCssClass(notification)"
+                     @key="notification.Id">
+                <div>
+                    <strong>@T(notification.TitleKey)</strong>
+                    <p>@FormatMessage(notification)</p>
+                </div>
+                <button type="button"
+                        aria-label="@T("Dismiss")"
+                        @onclick="() => Dismiss(notification.Id)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M6 6l12 12M18 6 6 18" />
+                    </svg>
+                </button>
+            </article>
+        }
+    </aside>
+}
+
+@code {
+    private readonly List<SystemNotification> _notifications = [];
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _notifications.AddRange(
+            NotificationService.GetRecent(3));
+        NotificationService.NotificationPublished +=
+            HandleNotification;
+    }
+
+    private void HandleNotification(SystemNotification notification)
+    {
+        _ = InvokeAsync(() =>
+        {
+            _notifications.Insert(0, notification);
+
+            while (_notifications.Count > 3)
+            {
+                _notifications.RemoveAt(
+                    _notifications.Count - 1);
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private void Dismiss(Guid id)
+    {
+        _notifications.RemoveAll(item => item.Id == id);
+    }
+
+    private string FormatMessage(SystemNotification notification)
+    {
+        if (notification.Code.StartsWith(
+                "LOW_STOCK:",
+                StringComparison.Ordinal))
+        {
+            return string.Format(
+                T(notification.MessageKey),
+                notification.Arguments.GetValueOrDefault("ProductName"),
+                notification.Arguments.GetValueOrDefault("WarehouseName"),
+                notification.Arguments.GetValueOrDefault("CurrentStock"),
+                notification.Arguments.GetValueOrDefault("ReorderPoint"));
+        }
+
+        if (notification.Code.StartsWith(
+                "REMINDER_SCHEDULED:",
+                StringComparison.Ordinal))
+        {
+            return string.Format(
+                T(notification.MessageKey),
+                notification.Arguments.GetValueOrDefault("Title"));
+        }
+
+        return T(notification.MessageKey);
+    }
+
+    private static string GetCssClass(
+        SystemNotification notification)
+    {
+        return notification.Severity switch
+        {
+            NotificationSeverity.Error =>
+                "notification-toast notification-error",
+            NotificationSeverity.Warning =>
+                "notification-toast notification-warning",
+            _ =>
+                "notification-toast notification-info"
+        };
+    }
+
+    public override void Dispose()
+    {
+        NotificationService.NotificationPublished -=
+            HandleNotification;
+        base.Dispose();
+    }
+}

@@ -1,0 +1,372 @@
+@inherits LocalizedComponentBase
+@inject IProductRepository ProductRepository
+@inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
+
+@if (_isOpen)
+{
+    <div class="command-palette-backdrop"
+         role="presentation"
+         @onclick="Close">
+        <section class="command-palette"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-label="@T("CommandPalette")"
+                 @onclick:stopPropagation="true"
+                 @onkeydown="HandleKeyDown">
+            <div class="command-palette-search">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-4-4" />
+                </svg>
+                <input @ref="_searchInput"
+                       value="@_query"
+                       placeholder="@T("CommandPalettePlaceholder")"
+                       autocomplete="off"
+                       aria-label="@T("CommandPalettePlaceholder")"
+                       @oninput="UpdateQuery" />
+                <kbd>ESC</kbd>
+            </div>
+
+            <div class="command-palette-content">
+                @if (VisibleItems.Count == 0)
+                {
+                    <div class="command-palette-empty">
+                        <strong>@T("NoCommandResults")</strong>
+                        <span>@T("SearchProductsAndActions")</span>
+                    </div>
+                }
+                else
+                {
+                    <p class="command-palette-caption">
+                        @(_query.Length == 0
+                            ? T("QuickActions")
+                            : T("SearchResults"))
+                    </p>
+
+                    @for (var index = 0; index < VisibleItems.Count; index++)
+                    {
+                        var item = VisibleItems[index];
+                        <button class="@GetItemClass(index)"
+                                type="button"
+                                @key="item.Key"
+                                @onclick="() => SelectItem(item)">
+                            <span class="command-palette-icon @item.ColorClass">
+                                @if (item.IsProduct)
+                                {
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="m4 7 8-4 8 4-8 4-8-4Z" />
+                                        <path d="m4 7 8 4 8-4v10l-8 4-8-4V7Z" />
+                                    </svg>
+                                }
+                                else
+                                {
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="@item.IconPath" />
+                                    </svg>
+                                }
+                            </span>
+                            <span class="command-palette-copy">
+                                <strong>@item.Title</strong>
+                                <small>@item.Subtitle</small>
+                            </span>
+                            @if (item.IsProduct)
+                            {
+                                <span class="command-palette-stock">
+                                    @Number(item.Stock)
+                                </span>
+                            }
+                            else
+                            {
+                                <svg class="command-palette-arrow"
+                                     viewBox="0 0 24 24"
+                                     aria-hidden="true">
+                                    <path d="m9 18 6-6-6-6" />
+                                </svg>
+                            }
+                        </button>
+                    }
+                }
+            </div>
+
+            <footer class="command-palette-footer">
+                <span><kbd>↑</kbd><kbd>↓</kbd> @T("Navigate")</span>
+                <span><kbd>Enter</kbd> @T("Open")</span>
+                <span><kbd>Ctrl</kbd><kbd>K</kbd> @T("KeyboardShortcut")</span>
+            </footer>
+        </section>
+    </div>
+}
+
+@code {
+    private readonly List<Product> _products = [];
+    private DotNetObjectReference<CommandPalette>? _objectReference;
+    private ElementReference _searchInput;
+    private string? _keyboardRegistration;
+    private string _query = string.Empty;
+    private bool _isOpen;
+    private bool _focusSearchOnRender;
+    private int _selectedIndex;
+
+    private List<PaletteItem> VisibleItems
+    {
+        get
+        {
+            var normalizedQuery = _query.Trim();
+            var actions = BuildActions()
+                .Where(item => Matches(item.SearchText, normalizedQuery));
+            var products = _products
+                .Where(product => MatchesProduct(product, normalizedQuery))
+                .OrderByDescending(product =>
+                    product.Name.StartsWith(
+                        normalizedQuery,
+                        StringComparison.OrdinalIgnoreCase))
+                .ThenBy(product => product.Name)
+                .Select(CreateProductItem);
+
+            return actions
+                .Concat(products)
+                .Take(10)
+                .ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _products.AddRange(await ProductRepository.GetAllAsync());
+        }
+        catch
+        {
+            _products.Clear();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _objectReference =
+                DotNetObjectReference.Create(this);
+            _keyboardRegistration =
+                await JSRuntime.InvokeAsync<string>(
+                    "erpShell.registerCommandPalette",
+                    _objectReference);
+        }
+
+        if (_focusSearchOnRender)
+        {
+            _focusSearchOnRender = false;
+            await JSRuntime.InvokeVoidAsync(
+                "erpShell.focusElement",
+                _searchInput);
+        }
+    }
+
+    [JSInvokable]
+    public async Task OpenFromShortcutAsync()
+    {
+        _query = string.Empty;
+        _selectedIndex = 0;
+        _isOpen = true;
+        _focusSearchOnRender = true;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void UpdateQuery(ChangeEventArgs eventArgs)
+    {
+        _query = eventArgs.Value?.ToString() ?? string.Empty;
+        _selectedIndex = 0;
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs eventArgs)
+    {
+        var items = VisibleItems;
+
+        switch (eventArgs.Key)
+        {
+            case "Escape":
+                Close();
+                break;
+
+            case "ArrowDown" when items.Count > 0:
+                _selectedIndex =
+                    (_selectedIndex + 1) % items.Count;
+                break;
+
+            case "ArrowUp" when items.Count > 0:
+                _selectedIndex =
+                    (_selectedIndex - 1 + items.Count) % items.Count;
+                break;
+
+            case "Enter" when items.Count > 0:
+                SelectItem(items[Math.Clamp(
+                    _selectedIndex,
+                    0,
+                    items.Count - 1)]);
+                break;
+        }
+    }
+
+    private void SelectItem(PaletteItem item)
+    {
+        Close();
+        Navigation.NavigateTo(item.Target);
+    }
+
+    private void Close()
+    {
+        _isOpen = false;
+        _query = string.Empty;
+        _selectedIndex = 0;
+    }
+
+    private List<PaletteItem> BuildActions()
+    {
+        return
+        [
+            new(
+                "dashboard",
+                T("OpenDashboard"),
+                T("FinancialOverview"),
+                "/",
+                false,
+                0d,
+                "palette-indigo",
+                "M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z",
+                "dashboard panel داشبورد پنل ana sayfa لوحة تحكم"),
+            new(
+                "new-invoice",
+                T("NewInvoice"),
+                T("CreateSalesInvoice"),
+                "/sales",
+                false,
+                0d,
+                "palette-emerald",
+                "M6 3h12v18l-3-2-3 2-3-2-3 2V3ZM9 8h6M9 12h6M9 16h3",
+                "new invoice sale جدید فاکتور فروش fatura yeni فاتورة بيع جديدة"),
+            new(
+                "inventory",
+                T("OpenInventory"),
+                T("InventoryManagement"),
+                "/inventory",
+                false,
+                0d,
+                "palette-amber",
+                "m4 7 8-4 8 4-8 4-8-4Zm0 5 8 4 8-4M4 17l8 4 8-4",
+                "inventory stock product انبار کالا stok ürün مخزون منتج"),
+            new(
+                "purchase-invoice",
+                T("CreatePurchaseInvoice"),
+                T("PurchaseInvoices"),
+                "/purchases",
+                false,
+                0d,
+                "palette-amber",
+                "M4 7h16l-1 13H5L4 7ZM8 7a4 4 0 0 1 8 0M8 12h8",
+                "purchase procurement supplier خرید تدارکات تامین کننده satın alma tedarik فاتورة شراء مورد"),
+            new(
+                "reports",
+                T("OpenReports"),
+                T("SalesProfitReports"),
+                "/reports",
+                false,
+                0d,
+                "palette-cyan",
+                "M4 19V9M10 19V5M16 19v-7M22 19V3",
+                "report profit revenue گزارش سود rapor kâr تقرير ربح إيراد"),
+            new(
+                "settings",
+                T("OpenSettings"),
+                T("BackupSettings"),
+                "/settings",
+                false,
+                0d,
+                "palette-slate",
+                "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+                "settings backup تنظیمات پشتیبان ayarlar yedek إعدادات نسخ احتياطي")
+        ];
+    }
+
+    private PaletteItem CreateProductItem(Product product)
+    {
+        var barcodeText = string.Join(
+            " ",
+            product.Barcodes
+                .Where(barcode => !barcode.IsDeleted)
+                .Select(barcode => barcode.Value));
+        var searchText =
+            $"{product.Name} {product.Sku} {barcodeText}";
+
+        return new PaletteItem(
+            $"product-{product.Id:N}",
+            product.Name,
+            $"{product.Sku} · {T("TotalStock")}",
+            $"/inventory?search={Uri.EscapeDataString(product.Sku)}",
+            true,
+            product.TotalStock,
+            "palette-indigo",
+            string.Empty,
+            searchText);
+    }
+
+    private static bool Matches(string value, string query)
+    {
+        return query.Length == 0 ||
+            value.Contains(
+                query,
+                StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool MatchesProduct(Product product, string query)
+    {
+        if (query.Length == 0)
+        {
+            return false;
+        }
+
+        return product.Name.Contains(
+                   query,
+                   StringComparison.OrdinalIgnoreCase) ||
+               product.Sku.Contains(
+                   query,
+                   StringComparison.OrdinalIgnoreCase) ||
+               product.Barcodes.Any(barcode =>
+                   !barcode.IsDeleted &&
+                   barcode.Value.Contains(
+                       query,
+                       StringComparison.OrdinalIgnoreCase));
+    }
+
+    private string GetItemClass(int index)
+    {
+        return index == _selectedIndex
+            ? "command-palette-item is-selected"
+            : "command-palette-item";
+    }
+
+    public override void Dispose()
+    {
+        if (!string.IsNullOrWhiteSpace(_keyboardRegistration))
+        {
+            _ = JSRuntime.InvokeVoidAsync(
+                "erpShell.unregisterCommandPalette",
+                _keyboardRegistration);
+        }
+
+        _objectReference?.Dispose();
+        base.Dispose();
+    }
+
+    private sealed record PaletteItem(
+        string Key,
+        string Title,
+        string Subtitle,
+        string Target,
+        bool IsProduct,
+        double Stock,
+        string ColorClass,
+        string IconPath,
+        string SearchText);
+}

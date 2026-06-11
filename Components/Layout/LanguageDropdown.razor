@@ -1,0 +1,147 @@
+@inherits LocalizedComponentBase
+@inject IJSRuntime JSRuntime
+
+<div class="language-dropdown"
+     @ref="_rootElement"
+     @onclick:stopPropagation="true">
+    <button class="language-dropdown-trigger"
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded="@_isOpen"
+            aria-label="@T("SelectLanguage")"
+            title="@T("SelectLanguage")"
+            @onclick="ToggleAsync">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" />
+        </svg>
+        <span class="language-dropdown-name">@ActiveLanguageName</span>
+        <svg class="language-dropdown-chevron @(_isOpen ? "is-open" : string.Empty)"
+             viewBox="0 0 24 24"
+             aria-hidden="true">
+            <path d="m7 9 5 5 5-5" />
+        </svg>
+    </button>
+
+    @if (_isOpen)
+    {
+        <div class="language-dropdown-panel"
+             role="listbox"
+             aria-label="@T("SelectLanguage")">
+            @foreach (var option in LanguageOptions)
+            {
+                <button class="@GetOptionClass(option.Code)"
+                        type="button"
+                        role="option"
+                        aria-selected="@(LanguageService.CurrentLanguage == option.Code)"
+                        @onclick="() => SelectLanguageAsync(option.Code)">
+                    <span class="language-native-badge">@option.Badge</span>
+                    <span>
+                        <strong>@option.NativeName</strong>
+                        <small>@option.EnglishName</small>
+                    </span>
+                    @if (LanguageService.CurrentLanguage == option.Code)
+                    {
+                        <svg class="language-check"
+                             viewBox="0 0 24 24"
+                             aria-hidden="true">
+                            <path d="m5 12 4 4L19 6" />
+                        </svg>
+                    }
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly LanguageOption[] LanguageOptions =
+    [
+        new("en", "EN", "English", "English"),
+        new("fa", "فا", "فارسی", "Persian"),
+        new("tr", "TR", "Türkçe", "Turkish"),
+        new("ar", "AR", "العربية", "Arabic")
+    ];
+
+    private ElementReference _rootElement;
+    private DotNetObjectReference<LanguageDropdown>? _objectReference;
+    private string? _outsideClickRegistration;
+    private bool _isOpen;
+
+    private string ActiveLanguageName =>
+        LanguageOptions.Single(option =>
+            option.Code == LanguageService.CurrentLanguage).NativeName;
+
+    private async Task ToggleAsync()
+    {
+        if (_isOpen)
+        {
+            await CloseAsync();
+            return;
+        }
+
+        _isOpen = true;
+        await InvokeAsync(StateHasChanged);
+        _objectReference ??=
+            DotNetObjectReference.Create(this);
+        _outsideClickRegistration =
+            await JSRuntime.InvokeAsync<string>(
+                "erpShell.registerOutsideClick",
+                _rootElement,
+                _objectReference,
+                nameof(CloseFromOutsideAsync));
+    }
+
+    private async Task SelectLanguageAsync(string language)
+    {
+        await LanguageService.SetLanguageAsync(language);
+        await CloseAsync();
+    }
+
+    [JSInvokable]
+    public Task CloseFromOutsideAsync()
+    {
+        return CloseAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        _isOpen = false;
+
+        if (!string.IsNullOrWhiteSpace(_outsideClickRegistration))
+        {
+            await JSRuntime.InvokeVoidAsync(
+                "erpShell.unregisterOutsideClick",
+                _outsideClickRegistration);
+            _outsideClickRegistration = null;
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private string GetOptionClass(string language)
+    {
+        return LanguageService.CurrentLanguage == language
+            ? "language-dropdown-option is-active"
+            : "language-dropdown-option";
+    }
+
+    public override void Dispose()
+    {
+        if (!string.IsNullOrWhiteSpace(_outsideClickRegistration))
+        {
+            _ = JSRuntime.InvokeVoidAsync(
+                "erpShell.unregisterOutsideClick",
+                _outsideClickRegistration);
+        }
+
+        _objectReference?.Dispose();
+        base.Dispose();
+    }
+
+    private sealed record LanguageOption(
+        string Code,
+        string Badge,
+        string NativeName,
+        string EnglishName);
+}

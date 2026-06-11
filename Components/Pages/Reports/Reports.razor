@@ -1,0 +1,448 @@
+@page "/reports"
+@inherits LocalizedComponentBase
+@inject IFinancialRepository FinancialRepository
+@inject IInvoiceRepository InvoiceRepository
+@using AdvancedAccounting.Modules.Financial.Services
+@using AdvancedAccounting.Modules.Reports.Models
+@inject IFinancialAnalyticsService FinancialAnalyticsService
+
+<PageTitle>@T("SalesProfitReports")</PageTitle>
+
+<div class="page-stack">
+    <section class="page-heading">
+        <div>
+            <p class="eyebrow">@T("FinancialAnalytics")</p>
+            <h1 class="page-title">@T("SalesProfitReports")</h1>
+            <p class="page-subtitle">@T("ReportsSubtitle")</p>
+        </div>
+    </section>
+
+    <section class="panel report-filter-panel">
+        <div class="report-filter-grid">
+            <div class="field-group">
+                <label for="report-start-date">@T("StartDate")</label>
+                <input id="report-start-date"
+                       class="form-control-erp"
+                       type="date"
+                       @bind="_startDate"
+                       @bind:format="yyyy-MM-dd" />
+                <small class="field-help">@DateText(_startDate)</small>
+            </div>
+
+            <div class="field-group">
+                <label for="report-end-date">@T("EndDate")</label>
+                <input id="report-end-date"
+                       class="form-control-erp"
+                       type="date"
+                       @bind="_endDate"
+                       @bind:format="yyyy-MM-dd" />
+                <small class="field-help">@DateText(_endDate)</small>
+            </div>
+
+            <div class="field-group">
+                <label for="report-search">@T("Search")</label>
+                <input id="report-search"
+                       class="form-control-erp"
+                       type="search"
+                       placeholder="@T("ReportSearchPlaceholder")"
+                       @bind="_searchQuery" />
+            </div>
+
+            <div class="field-group">
+                <label for="costing-strategy">@T("CostingStrategy")</label>
+                <select id="costing-strategy"
+                        class="form-control-erp"
+                        @bind="_costingStrategy">
+                    <option value="@CostingStrategy.Fifo">@T("Fifo")</option>
+                    <option value="@CostingStrategy.WeightedAverage">
+                        @T("WeightedAverage")
+                    </option>
+                </select>
+            </div>
+
+            <button class="primary-button report-filter-button"
+                    type="button"
+                    disabled="@_isLoading"
+                    @onclick="ApplyFiltersAsync">
+                @(_isLoading ? T("Loading") : T("ApplyDateRange"))
+            </button>
+        </div>
+    </section>
+
+    <section class="panel">
+        <dl class="summary-list">
+            <div>
+                <dt>@T("CostOfGoodsSold")</dt>
+                <dd>@Money(_profitLoss.CostOfGoodsSold)</dd>
+            </div>
+            <div>
+                <dt>@T("GrossProfit")</dt>
+                <dd>@Money(_profitLoss.GrossProfit)</dd>
+            </div>
+            <div>
+                <dt>@T("OperationalExpenses")</dt>
+                <dd>@Money(_profitLoss.OperationalExpenses)</dd>
+            </div>
+            <div>
+                <dt>@T("NetProfitMargin")</dt>
+                <dd>@Number(_profitLoss.NetProfitMarginPercentage, "N2")%</dd>
+            </div>
+        </dl>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-error" role="alert">
+            <strong>@T("ReportLoadError")</strong>
+            <span>@_errorMessage</span>
+        </div>
+    }
+
+    <section class="metric-grid report-metric-grid">
+        <article class="metric-card metric-indigo">
+            <div class="metric-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-7" />
+                </svg>
+            </div>
+            <p class="metric-label">@T("TotalRevenue")</p>
+            <p class="metric-value">@Money(_totalRevenue)</p>
+            <p class="metric-note">@T("TotalSalesRangeNote")</p>
+        </article>
+
+        <article class="metric-card metric-emerald">
+            <div class="metric-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7H14a3.5 3.5 0 0 1 0 7H6" />
+                </svg>
+            </div>
+            <p class="metric-label">@T("NetProfit")</p>
+            <p class="metric-value">@Money(_netProfit)</p>
+            <p class="metric-note">@T("HistoricalProfitNote")</p>
+        </article>
+
+        <article class="metric-card metric-amber">
+            <div class="metric-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M19 5 5 19M7.5 5A2.5 2.5 0 1 1 5 7.5 2.5 2.5 0 0 1 7.5 5ZM19 16.5A2.5 2.5 0 1 1 16.5 19a2.5 2.5 0 0 1 2.5-2.5Z" />
+                </svg>
+            </div>
+            <p class="metric-label">@T("TotalDiscounts")</p>
+            <p class="metric-value">@Money(_totalDiscounts)</p>
+            <p class="metric-note">@T("DiscountsNote")</p>
+        </article>
+
+        <article class="metric-card metric-cyan">
+            <div class="metric-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" />
+                    <path d="M9 8h6M9 12h6M9 16h3" />
+                </svg>
+            </div>
+            <p class="metric-label">@T("InvoicesIssued")</p>
+            <p class="metric-value">@Number(_activeInvoiceCount)</p>
+            <p class="metric-note">@T("TransactionsPeriod")</p>
+        </article>
+    </section>
+
+    <section class="panel">
+        <div class="panel-heading">
+            <div>
+                <p class="panel-title">@T("TransactionLedger")</p>
+                <p class="panel-subtitle">
+                    @string.Format(
+                        T("InvoicesFromTo"),
+                        DateText(_startDate),
+                        DateText(_endDate))
+                </p>
+            </div>
+            <span class="count-badge">@Number(_invoices.Count)</span>
+        </div>
+
+        @if (_isLoading)
+        {
+            <div class="loading-state report-loading-state">
+                <span class="spinner"></span>
+                <p>@T("LoadingReport")</p>
+            </div>
+        }
+        else if (_invoices.Count == 0)
+        {
+            <div class="empty-state report-empty-state">
+                <div class="empty-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M4 19V9M10 19V5M16 19v-7M22 19V3" />
+                    </svg>
+                </div>
+                <p class="empty-title">@T("NoInvoicesRange")</p>
+                <p class="empty-copy">@T("SelectOtherPeriod")</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-shell report-ledger-shell">
+                <table class="data-table report-table advanced-report-table">
+                    <thead>
+                        <tr>
+                            <th>@T("Invoice")</th>
+                            <th>@T("Date")</th>
+                            <th>@T("Customer")</th>
+                            <th>@T("Status")</th>
+                            <th>@T("Payment")</th>
+                            <th>@T("Items")</th>
+                            <th>@T("Subtotal")</th>
+                            <th>@T("Discount")</th>
+                            <th>@T("Tax")</th>
+                            <th>@T("Shipping")</th>
+                            <th>@T("FinalAmount")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var invoice in _invoices)
+                        {
+                            <tr class="@(invoice.Status == InvoiceStatus.Voided
+                                    ? "voided-row"
+                                    : string.Empty)"
+                                @key="invoice.Id">
+                                <td>
+                                    <span class="code-badge">@invoice.InvoiceNumber</span>
+                                </td>
+                                <td>
+                                    @DateText(
+                                        invoice.CreatedAt.ToLocalTime(),
+                                        "yyyy/MM/dd HH:mm")
+                                </td>
+                                <td><strong>@invoice.CustomerName</strong></td>
+                                <td>
+                                    <span class="@GetStatusBadgeClass(invoice.Status)">
+                                        @GetStatusText(invoice.Status)
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="@GetPaymentBadgeClass(invoice.PaymentType)">
+                                        @GetPaymentText(invoice.PaymentType)
+                                    </span>
+                                </td>
+                                <td>@Number(invoice.Items.Count)</td>
+                                <td>@Money(invoice.TotalAmount)</td>
+                                <td>@Money(GetTotalDiscount(invoice))</td>
+                                <td>@Money(GetTotalTax(invoice))</td>
+                                <td>@Money(invoice.ShippingCost)</td>
+                                <td><strong>@Money(invoice.FinalAmount)</strong></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="modal-actions">
+                <button class="secondary-button"
+                        type="button"
+                        disabled="@(_isLoading || _pageIndex <= 1)"
+                        @onclick="PreviousPageAsync">
+                    @T("PreviousPage")
+                </button>
+                <span>
+                    @string.Format(
+                        T("PageOf"),
+                        Number(_pageIndex),
+                        Number(_totalPages))
+                </span>
+                <button class="secondary-button"
+                        type="button"
+                        disabled="@(_isLoading || _pageIndex >= _totalPages)"
+                        @onclick="NextPageAsync">
+                    @T("NextPage")
+                </button>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private DateTime _startDate =
+        new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime _endDate = DateTime.Today;
+    private List<Invoice> _invoices = [];
+    private ProfitLossResult _profitLoss =
+        new(0m, 0m, 0m, 0m, 0m, 0m);
+    private CostingStrategy _costingStrategy =
+        CostingStrategy.WeightedAverage;
+    private string _searchQuery = string.Empty;
+    private int _pageIndex = 1;
+    private const int PageSize = 25;
+    private int _totalPages;
+    private decimal _totalRevenue;
+    private decimal _netProfit;
+    private decimal _totalDiscounts;
+    private int _activeInvoiceCount;
+    private string? _errorMessage;
+    private bool _isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadReportAsync();
+    }
+
+    private async Task LoadReportAsync()
+    {
+        _errorMessage = null;
+
+        if (_endDate.Date < _startDate.Date)
+        {
+            _errorMessage = T("EndDateValidation");
+            return;
+        }
+
+        _isLoading = true;
+
+        try
+        {
+            var start = _startDate.Date;
+            var endExclusive = _endDate.Date.AddDays(1);
+
+            var revenueTask =
+                FinancialRepository.GetTotalSalesAsync(
+                    start,
+                    endExclusive);
+            var discountTask =
+                FinancialRepository.GetTotalDiscountsAsync(
+                    start,
+                    endExclusive);
+            var analyticsTask =
+                FinancialAnalyticsService.GetProfitLossAsync(
+                    start,
+                    endExclusive,
+                    _costingStrategy);
+            var invoicesTask =
+                InvoiceRepository.GetPagedAsync(
+                    new ReportFilterParams
+                    {
+                        FromDate = start,
+                        ToDate = endExclusive,
+                        SearchQuery = _searchQuery
+                    },
+                    _pageIndex,
+                    PageSize);
+
+            await Task.WhenAll(
+                revenueTask,
+                discountTask,
+                analyticsTask,
+                invoicesTask);
+
+            _totalRevenue = await revenueTask;
+            _profitLoss = await analyticsTask;
+            _netProfit = _profitLoss.NetProfit;
+            _totalDiscounts = await discountTask;
+            var page = await invoicesTask;
+            _invoices = page.Items.ToList();
+            _activeInvoiceCount = page.TotalCount;
+            _totalPages = page.TotalPages;
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+            _invoices = [];
+            _totalRevenue = 0m;
+            _netProfit = 0m;
+            _totalDiscounts = 0m;
+            _activeInvoiceCount = 0;
+            _totalPages = 0;
+            _profitLoss = new(0m, 0m, 0m, 0m, 0m, 0m);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        _pageIndex = 1;
+        await LoadReportAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_pageIndex <= 1)
+        {
+            return;
+        }
+
+        _pageIndex--;
+        await LoadReportAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (_pageIndex >= _totalPages)
+        {
+            return;
+        }
+
+        _pageIndex++;
+        await LoadReportAsync();
+    }
+
+    private string GetPaymentText(PaymentType paymentType)
+    {
+        return paymentType switch
+        {
+            PaymentType.Cash => T("Cash"),
+            PaymentType.Card => T("Card"),
+            PaymentType.Credit => T("Credit"),
+            _ => paymentType.ToString()
+        };
+    }
+
+    private string GetStatusText(InvoiceStatus status)
+    {
+        return status switch
+        {
+            InvoiceStatus.Settled => T("Settled"),
+            InvoiceStatus.Pending => T("Pending"),
+            InvoiceStatus.Voided => T("Voided"),
+            _ => status.ToString()
+        };
+    }
+
+    private static string GetPaymentBadgeClass(
+        PaymentType paymentType)
+    {
+        return paymentType switch
+        {
+            PaymentType.Cash => "payment-badge payment-cash",
+            PaymentType.Card => "payment-badge payment-card",
+            PaymentType.Credit => "payment-badge payment-credit",
+            _ => "payment-badge"
+        };
+    }
+
+    private static string GetStatusBadgeClass(InvoiceStatus status)
+    {
+        return status switch
+        {
+            InvoiceStatus.Settled =>
+                "status-badge status-active",
+            InvoiceStatus.Pending =>
+                "status-badge status-pending",
+            InvoiceStatus.Voided =>
+                "status-badge status-voided",
+            _ =>
+                "status-badge"
+        };
+    }
+
+    private static decimal GetTotalDiscount(Invoice invoice)
+    {
+        return invoice.Discount +
+            invoice.Items.Sum(item => item.LineDiscount);
+    }
+
+    private static decimal GetTotalTax(Invoice invoice)
+    {
+        return invoice.TaxAmount +
+            invoice.Items.Sum(item => item.LineTax);
+    }
+}

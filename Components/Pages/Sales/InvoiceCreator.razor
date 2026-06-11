@@ -1,0 +1,1032 @@
+@page "/sales"
+@inherits LocalizedComponentBase
+@inject IProductRepository ProductRepository
+@inject IWarehouseRepository WarehouseRepository
+@inject IInvoiceRepository InvoiceRepository
+@inject IPrintService PrintService
+
+<PageTitle>@T("CreateSalesInvoice")</PageTitle>
+
+<div class="page-stack">
+    <section class="page-heading">
+        <div>
+            <p class="eyebrow">@T("PointOfSale")</p>
+            <h1 class="page-title">@T("CreateSalesInvoice")</h1>
+            <p class="page-subtitle">@T("SalesSubtitle")</p>
+        </div>
+
+        <button class="secondary-button"
+                type="button"
+                disabled="@_isSaving"
+                @onclick="ResetInvoice">
+            @T("ClearInvoice")
+        </button>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <div class="alert alert-success" role="status">
+            <strong>@T("InvoiceSaved")</strong>
+            <span>@_successMessage</span>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-error" role="alert">
+            <strong>@T("InvoiceSaveFailed")</strong>
+            <span>@_errorMessage</span>
+        </div>
+    }
+
+    <section class="panel pos-configuration-panel">
+        <div class="pos-configuration-grid">
+            <div class="field-group">
+                <label for="source-warehouse">@T("SourceWarehouse")</label>
+                <select id="source-warehouse"
+                        class="form-control-erp"
+                        value="@_selectedWarehouseId"
+                        @onchange="ChangeWarehouse">
+                    <option value="@Guid.Empty">@T("SelectWarehouse")</option>
+                    @foreach (var warehouse in _warehouses)
+                    {
+                        <option value="@warehouse.Id">
+                            @warehouse.Name (@warehouse.Code)
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <div class="field-group">
+                <label for="price-tier">@T("PriceTier")</label>
+                <select id="price-tier"
+                        class="form-control-erp"
+                        value="@_priceTier"
+                        @onchange="ChangePriceTier">
+                    <option value="@PriceTier.Retail">@T("RetailTier")</option>
+                    <option value="@PriceTier.Wholesale">@T("WholesaleTier")</option>
+                    <option value="@PriceTier.Partner">@T("PartnerTier")</option>
+                </select>
+            </div>
+        </div>
+    </section>
+
+    <div class="pos-layout">
+        <div class="pos-main">
+            <section class="panel product-search-panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="panel-title">@T("AddProducts")</p>
+                        <p class="panel-subtitle">@T("SearchNameSku")</p>
+                    </div>
+                    <span class="count-badge">@_invoiceLines.Count</span>
+                </div>
+
+                <div class="product-search-body">
+                    <label class="search-box pos-search-box">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="11" cy="11" r="7" />
+                            <path d="m20 20-4-4" />
+                        </svg>
+                        <input type="search"
+                               disabled="@(_selectedWarehouseId == Guid.Empty)"
+                               placeholder="@T("StartTypingProduct")"
+                               autocomplete="off"
+                               @bind="_productSearch"
+                               @bind:event="oninput" />
+                    </label>
+
+                    @if (!string.IsNullOrWhiteSpace(_productSearch))
+                    {
+                        <div class="product-results">
+                            @if (FilteredProducts.Count == 0)
+                            {
+                                <div class="search-empty">
+                                    @T("NoAvailableProduct")
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var product in FilteredProducts)
+                                {
+                                    <button class="product-result"
+                                            type="button"
+                                            @onclick="() => AddProduct(product)">
+                                        <span class="product-avatar">
+                                            @GetInitial(product.Name)
+                                        </span>
+                                        <span class="product-result-copy">
+                                            <strong>@product.Name</strong>
+                                            <small>
+                                                @product.Sku |
+                                                @Number(GetAvailableStock(product))
+                                                @product.Unit
+                                                @T("Available")
+                                            </small>
+                                        </span>
+                                        <span class="product-result-price">
+                                            @Money(GetTierPrice(product))
+                                        </span>
+                                    </button>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <section class="panel invoice-lines-panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="panel-title">@T("InvoiceItems")</p>
+                        <p class="panel-subtitle">@T("QuantityLimit")</p>
+                    </div>
+                </div>
+
+                @if (_isLoadingProducts)
+                {
+                    <div class="loading-state pos-loading-state">
+                        <span class="spinner"></span>
+                        <p>@T("LoadingProducts")</p>
+                    </div>
+                }
+                else if (_invoiceLines.Count == 0)
+                {
+                    <div class="empty-state pos-empty-state">
+                        <div class="empty-icon">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" />
+                                <path d="M9 8h6M9 12h6M9 16h3" />
+                            </svg>
+                        </div>
+                        <p class="empty-title">@T("InvoiceEmpty")</p>
+                        <p class="empty-copy">@T("InvoiceEmptyHelp")</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="table-shell">
+                        <table class="data-table pos-table">
+                            <thead>
+                                <tr>
+                                    <th>@T("Product")</th>
+                                    <th>@T("AvailableStock")</th>
+                                    <th>@T("Quantity")</th>
+                                    <th>@T("UnitPrice")</th>
+                                    <th>@T("LineDiscount")</th>
+                                    <th>@T("LineTax")</th>
+                                    <th>@T("LineTotal")</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in _invoiceLines)
+                                {
+                                    <tr @key="line.Product.Id">
+                                        <td>
+                                            <div class="product-cell">
+                                                <span class="product-avatar">
+                                                    @GetInitial(line.Product.Name)
+                                                </span>
+                                                <div>
+                                                    <strong>@line.Product.Name</strong>
+                                                    <small>@line.Product.Sku | @line.Product.Unit</small>
+                                                </div>
+                                            </div>
+                                            @if (!string.IsNullOrWhiteSpace(line.ErrorMessage))
+                                            {
+                                                <span class="line-error">@line.ErrorMessage</span>
+                                            }
+                                        </td>
+                                        <td>@Number(line.AvailableStock)</td>
+                                        <td>
+                                            <input class="table-number-input"
+                                                   type="number"
+                                                   min="0.0001"
+                                                   max="@FormatInput(line.AvailableStock)"
+                                                   step="0.01"
+                                                   value="@FormatInput(line.Quantity)"
+                                                   @oninput="(ChangeEventArgs args) => UpdateQuantity(line, args.Value?.ToString())" />
+                                        </td>
+                                        <td>
+                                            <input class="table-number-input price-input"
+                                                   type="number"
+                                                   min="0"
+                                                   step="0.01"
+                                                   value="@FormatInput(line.UnitPrice)"
+                                                   @oninput="(ChangeEventArgs args) => UpdateUnitPrice(line, args.Value?.ToString())" />
+                                        </td>
+                                        <td>
+                                            <input class="table-number-input price-input"
+                                                   type="number"
+                                                   min="0"
+                                                   step="0.01"
+                                                   value="@FormatInput(line.LineDiscount)"
+                                                   @oninput="(ChangeEventArgs args) => UpdateLineDiscount(line, args.Value?.ToString())" />
+                                        </td>
+                                        <td>
+                                            <input class="table-number-input price-input"
+                                                   type="number"
+                                                   min="0"
+                                                   step="0.01"
+                                                   value="@FormatInput(line.LineTax)"
+                                                   @oninput="(ChangeEventArgs args) => UpdateLineTax(line, args.Value?.ToString())" />
+                                        </td>
+                                        <td><strong>@Money(line.LineTotal)</strong></td>
+                                        <td>
+                                            <button class="table-action danger-action icon-only-action"
+                                                    type="button"
+                                                    title="@T("RemoveLine")"
+                                                    @onclick="() => RemoveLine(line)">
+                                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 10v7M14 10v7" />
+                                                </svg>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        </div>
+
+        <aside class="panel checkout-panel">
+            <div class="panel-heading">
+                <div>
+                    <p class="panel-title">@T("Checkout")</p>
+                    <p class="panel-subtitle">@T("CustomerPaymentDetails")</p>
+                </div>
+            </div>
+
+            <div class="checkout-body">
+                <div class="field-group">
+                    <label for="customer-name">@T("CustomerName")</label>
+                    <input id="customer-name"
+                           class="form-control-erp"
+                           maxlength="200"
+                           placeholder="@T("CustomerNamePlaceholder")"
+                           @bind="_customerName" />
+                </div>
+
+                <div class="field-group">
+                    <label for="customer-phone">@T("CustomerPhone")</label>
+                    <input id="customer-phone"
+                           class="form-control-erp"
+                           type="tel"
+                           maxlength="32"
+                           placeholder="@T("CustomerPhonePlaceholder")"
+                           @bind="_customerPhone" />
+                    <small class="field-help">
+                        @T("CustomerClubAutomaticHelp")
+                    </small>
+                </div>
+
+                <div class="checkout-two-column">
+                    <div class="field-group">
+                        <label for="payment-type">@T("PaymentType")</label>
+                        <select id="payment-type"
+                                class="form-control-erp"
+                                @bind="_paymentType">
+                            <option value="@PaymentType.Cash">@T("Cash")</option>
+                            <option value="@PaymentType.Card">@T("Card")</option>
+                            <option value="@PaymentType.Credit">@T("Credit")</option>
+                        </select>
+                    </div>
+
+                    <div class="field-group">
+                        <label for="invoice-status">@T("InvoiceStatus")</label>
+                        <select id="invoice-status"
+                                class="form-control-erp"
+                                @bind="_invoiceStatus">
+                            <option value="@InvoiceStatus.Settled">@T("Settled")</option>
+                            <option value="@InvoiceStatus.Pending">@T("Pending")</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="checkout-two-column">
+                    <div class="field-group">
+                        <label for="invoice-discount">@T("DiscountAmount")</label>
+                        <input id="invoice-discount"
+                               class="form-control-erp"
+                               type="number"
+                               min="0"
+                               step="0.01"
+                               value="@FormatInput(_discount)"
+                               @oninput="UpdateDiscount" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="tax-rate">@T("TaxRate")</label>
+                        <input id="tax-rate"
+                               class="form-control-erp"
+                               type="number"
+                               min="0"
+                               max="100"
+                               step="0.01"
+                               value="@FormatInput(_taxRate)"
+                               @oninput="UpdateTaxRate" />
+                    </div>
+                </div>
+
+                <div class="checkout-two-column">
+                    <div class="field-group">
+                        <label for="shipping-cost">@T("ShippingCost")</label>
+                        <input id="shipping-cost"
+                               class="form-control-erp"
+                               type="number"
+                               min="0"
+                               step="0.01"
+                               value="@FormatInput(_shippingCost)"
+                               @oninput="UpdateShippingCost" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="overhead-cost">@T("OverheadCost")</label>
+                        <input id="overhead-cost"
+                               class="form-control-erp"
+                               type="number"
+                               min="0"
+                               step="0.01"
+                               value="@FormatInput(_overheadCost)"
+                               @oninput="UpdateOverheadCost" />
+                    </div>
+                </div>
+
+                <small class="field-help">@T("OverheadHelp")</small>
+
+                @if (_discount < 0 || _discount > NetMerchandiseAmount)
+                {
+                    <span class="line-error">@T("DiscountValidation")</span>
+                }
+
+                <dl class="checkout-summary">
+                    <div>
+                        <dt>@T("Subtotal")</dt>
+                        <dd>@Money(GrossSubtotal)</dd>
+                    </div>
+                    <div>
+                        <dt>@T("LineDiscount")</dt>
+                        <dd>- @Money(LineDiscountTotal)</dd>
+                    </div>
+                    <div>
+                        <dt>@T("Discount")</dt>
+                        <dd>- @Money(_discount)</dd>
+                    </div>
+                    <div>
+                        <dt>@T("LineTax")</dt>
+                        <dd>@Money(LineTaxTotal)</dd>
+                    </div>
+                    <div>
+                        <dt>@T("TaxAmount")</dt>
+                        <dd>@Money(TaxAmount)</dd>
+                    </div>
+                    <div>
+                        <dt>@T("Shipping")</dt>
+                        <dd>@Money(_shippingCost)</dd>
+                    </div>
+                    <div class="checkout-final">
+                        <dt>@T("FinalAmount")</dt>
+                        <dd>@Money(FinalAmount)</dd>
+                    </div>
+                </dl>
+
+                <div class="field-group">
+                    <label for="invoice-print-format">@T("PrintFormat")</label>
+                    <select id="invoice-print-format"
+                            class="form-control-erp"
+                            @bind="_printPaperSize">
+                        <option value="@PrintPaperSize.Thermal58">@T("Thermal58")</option>
+                        <option value="@PrintPaperSize.Thermal80">@T("Thermal80")</option>
+                        <option value="@PrintPaperSize.A5">@T("PaperA5")</option>
+                        <option value="@PrintPaperSize.A4">@T("PaperA4")</option>
+                    </select>
+                </div>
+
+                <div class="checkout-actions">
+                    <button class="secondary-button checkout-button"
+                            type="button"
+                            disabled="@(_isSaving ||
+                                _isLoadingProducts ||
+                                _invoiceLines.Count == 0)"
+                            @onclick="SaveInvoiceAsync">
+                        @(_isSaving ? T("SavingInvoice") : T("SaveInvoice"))
+                    </button>
+                    <button class="primary-button checkout-button"
+                            type="button"
+                            disabled="@(_isSaving ||
+                                _isLoadingProducts ||
+                                _invoiceLines.Count == 0)"
+                            @onclick="SaveAndPrintAsync">
+                        @(_isSaving ? T("SavingInvoice") : T("SaveAndPrint"))
+                    </button>
+                </div>
+
+                <p class="checkout-note">@T("AtomicInvoiceNote")</p>
+            </div>
+        </aside>
+    </div>
+</div>
+
+@code {
+    private readonly List<Product> _products = [];
+    private readonly List<Warehouse> _warehouses = [];
+    private readonly List<InvoiceLineModel> _invoiceLines = [];
+    private Guid _selectedWarehouseId;
+    private PriceTier _priceTier = PriceTier.Retail;
+    private string _productSearch = string.Empty;
+    private string _customerName = string.Empty;
+    private string _customerPhone = string.Empty;
+    private PaymentType _paymentType = PaymentType.Cash;
+    private InvoiceStatus _invoiceStatus = InvoiceStatus.Settled;
+    private decimal _discount;
+    private decimal _taxRate;
+    private decimal _shippingCost;
+    private decimal _overheadCost;
+    private PrintPaperSize _printPaperSize =
+        PrintPaperSize.Thermal80;
+    private string? _successMessage;
+    private string? _errorMessage;
+    private bool _isLoadingProducts = true;
+    private bool _isSaving;
+
+    private List<Product> FilteredProducts =>
+        _products
+            .Where(product =>
+                product.IsActive &&
+                GetAvailableStock(product) > 0 &&
+                !_invoiceLines.Any(line =>
+                    line.Product.Id == product.Id) &&
+                (product.Name.Contains(
+                    _productSearch,
+                    StringComparison.OrdinalIgnoreCase) ||
+                 product.Sku.Contains(
+                    _productSearch,
+                    StringComparison.OrdinalIgnoreCase) ||
+                 product.Barcodes.Any(barcode =>
+                    barcode.Value.Contains(
+                        _productSearch,
+                        StringComparison.OrdinalIgnoreCase))))
+            .Take(8)
+            .ToList();
+
+    private decimal GrossSubtotal => _invoiceLines.Sum(
+        line => line.GrossAmount);
+
+    private decimal LineDiscountTotal => _invoiceLines.Sum(
+        line => line.LineDiscount);
+
+    private decimal LineTaxTotal => _invoiceLines.Sum(
+        line => line.LineTax);
+
+    private decimal NetMerchandiseAmount => Math.Max(
+        0m,
+        GrossSubtotal - LineDiscountTotal);
+
+    private decimal TaxableAmount => Math.Max(
+        0m,
+        NetMerchandiseAmount - _discount);
+
+    private decimal TaxAmount => Round(
+        TaxableAmount * _taxRate / 100m);
+
+    private decimal FinalAmount => Round(
+        TaxableAmount +
+        LineTaxTotal +
+        TaxAmount +
+        _shippingCost);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCatalogAsync();
+    }
+
+    private async Task LoadCatalogAsync()
+    {
+        _isLoadingProducts = true;
+
+        try
+        {
+            var productsTask = ProductRepository.GetAllAsync();
+            var warehousesTask = WarehouseRepository.GetAllAsync();
+            await Task.WhenAll(productsTask, warehousesTask);
+
+            _products.Clear();
+            _products.AddRange(await productsTask);
+            _warehouses.Clear();
+            _warehouses.AddRange(await warehousesTask);
+
+            if (_selectedWarehouseId == Guid.Empty ||
+                _warehouses.All(item =>
+                    item.Id != _selectedWarehouseId))
+            {
+                _selectedWarehouseId = _warehouses
+                    .FirstOrDefault(item =>
+                        item.Id == Warehouse.DefaultWarehouseId)
+                    ?.Id ??
+                    _warehouses.FirstOrDefault()?.Id ??
+                    Guid.Empty;
+            }
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isLoadingProducts = false;
+        }
+    }
+
+    private void ChangeWarehouse(ChangeEventArgs eventArgs)
+    {
+        if (!Guid.TryParse(
+                eventArgs.Value?.ToString(),
+                out var warehouseId))
+        {
+            warehouseId = Guid.Empty;
+        }
+
+        if (_selectedWarehouseId == warehouseId)
+        {
+            return;
+        }
+
+        _selectedWarehouseId = warehouseId;
+        _invoiceLines.Clear();
+        _productSearch = string.Empty;
+        ClearNotifications();
+    }
+
+    private void ChangePriceTier(ChangeEventArgs eventArgs)
+    {
+        if (!Enum.TryParse<PriceTier>(
+                eventArgs.Value?.ToString(),
+                out var priceTier))
+        {
+            priceTier = PriceTier.Retail;
+        }
+
+        _priceTier = priceTier;
+
+        foreach (var line in _invoiceLines)
+        {
+            line.UnitPrice = GetTierPrice(line.Product);
+            line.ErrorMessage = ValidateLine(line);
+        }
+
+        ClearNotifications();
+    }
+
+    private void AddProduct(Product product)
+    {
+        ClearNotifications();
+
+        if (_selectedWarehouseId == Guid.Empty)
+        {
+            _errorMessage = T("WarehouseRequired");
+            return;
+        }
+
+        var availableStock = GetAvailableStock(product);
+
+        if (availableStock <= 0)
+        {
+            _errorMessage = string.Format(
+                T("ProductOutOfStock"),
+                product.Name);
+            return;
+        }
+
+        _invoiceLines.Add(new InvoiceLineModel
+        {
+            Product = product,
+            AvailableStock = availableStock,
+            Quantity = Math.Min(1d, availableStock),
+            UnitPrice = GetTierPrice(product)
+        });
+
+        _productSearch = string.Empty;
+    }
+
+    private void RemoveLine(InvoiceLineModel line)
+    {
+        _invoiceLines.Remove(line);
+        ClearNotifications();
+    }
+
+    private void UpdateQuantity(
+        InvoiceLineModel line,
+        string? rawValue)
+    {
+        if (!TryParseDouble(rawValue, out var quantity) ||
+            double.IsNaN(quantity) ||
+            double.IsInfinity(quantity) ||
+            quantity > (double)decimal.MaxValue)
+        {
+            line.ErrorMessage = T("ValidQuantity");
+            return;
+        }
+
+        line.Quantity = quantity;
+        line.ErrorMessage = ValidateLine(line);
+        ClearNotifications();
+    }
+
+    private void UpdateUnitPrice(
+        InvoiceLineModel line,
+        string? rawValue)
+    {
+        if (!TryParseDecimal(rawValue, out var unitPrice))
+        {
+            line.ErrorMessage = T("ValidUnitPrice");
+            return;
+        }
+
+        line.UnitPrice = unitPrice;
+        line.ErrorMessage = ValidateLine(line);
+        ClearNotifications();
+    }
+
+    private void UpdateLineDiscount(
+        InvoiceLineModel line,
+        string? rawValue)
+    {
+        if (!TryParseDecimal(rawValue, out var lineDiscount))
+        {
+            line.ErrorMessage = T("ValidDiscount");
+            return;
+        }
+
+        line.LineDiscount = lineDiscount;
+        line.ErrorMessage = ValidateLine(line);
+        ClearNotifications();
+    }
+
+    private void UpdateLineTax(
+        InvoiceLineModel line,
+        string? rawValue)
+    {
+        if (!TryParseDecimal(rawValue, out var lineTax))
+        {
+            line.ErrorMessage = T("LineTaxValidation");
+            return;
+        }
+
+        line.LineTax = lineTax;
+        line.ErrorMessage = ValidateLine(line);
+        ClearNotifications();
+    }
+
+    private void UpdateDiscount(ChangeEventArgs eventArgs)
+    {
+        if (!TryParseDecimal(eventArgs.Value?.ToString(), out var value))
+        {
+            _errorMessage = T("ValidDiscount");
+            return;
+        }
+
+        _discount = value;
+        ClearNotifications();
+    }
+
+    private void UpdateTaxRate(ChangeEventArgs eventArgs)
+    {
+        if (!TryParseDecimal(eventArgs.Value?.ToString(), out var value) ||
+            value is < 0 or > 100)
+        {
+            _errorMessage = T("ValidTaxRate");
+            return;
+        }
+
+        _taxRate = value;
+        ClearNotifications();
+    }
+
+    private void UpdateShippingCost(ChangeEventArgs eventArgs)
+    {
+        if (!TryParseDecimal(eventArgs.Value?.ToString(), out var value) ||
+            value < 0)
+        {
+            _errorMessage = T("ValidShippingCost");
+            return;
+        }
+
+        _shippingCost = value;
+        ClearNotifications();
+    }
+
+    private void UpdateOverheadCost(ChangeEventArgs eventArgs)
+    {
+        if (!TryParseDecimal(eventArgs.Value?.ToString(), out var value) ||
+            value < 0)
+        {
+            _errorMessage = T("ValidOverheadCost");
+            return;
+        }
+
+        _overheadCost = value;
+        ClearNotifications();
+    }
+
+    private Task SaveInvoiceAsync()
+    {
+        return SaveInvoiceAsync(printAfterSave: false);
+    }
+
+    private Task SaveAndPrintAsync()
+    {
+        return SaveInvoiceAsync(printAfterSave: true);
+    }
+
+    private async Task SaveInvoiceAsync(bool printAfterSave)
+    {
+        ClearNotifications();
+
+        if (_selectedWarehouseId == Guid.Empty)
+        {
+            _errorMessage = T("WarehouseRequired");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_customerName))
+        {
+            _errorMessage = T("CustomerRequired");
+            return;
+        }
+
+        if (_invoiceLines.Count == 0)
+        {
+            _errorMessage = T("AddAtLeastOneProduct");
+            return;
+        }
+
+        var invalidLine = _invoiceLines.FirstOrDefault(
+            line => ValidateLine(line) is not null);
+
+        if (invalidLine is not null)
+        {
+            invalidLine.ErrorMessage = ValidateLine(invalidLine);
+            _errorMessage = T("CorrectInvoiceLines");
+            return;
+        }
+
+        if (_discount < 0 ||
+            _discount > NetMerchandiseAmount)
+        {
+            _errorMessage = T("DiscountValidation");
+            return;
+        }
+
+        if (_taxRate is < 0 or > 100)
+        {
+            _errorMessage = T("ValidTaxRate");
+            return;
+        }
+
+        if (_shippingCost < 0 || _overheadCost < 0)
+        {
+            _errorMessage = _shippingCost < 0
+                ? T("ValidShippingCost")
+                : T("ValidOverheadCost");
+            return;
+        }
+
+        _isSaving = true;
+
+        try
+        {
+            var invoice = new Invoice
+            {
+                CustomerName = _customerName,
+                CustomerPhone = string.IsNullOrWhiteSpace(
+                    _customerPhone)
+                    ? null
+                    : _customerPhone,
+                WarehouseId = _selectedWarehouseId,
+                PriceTier = _priceTier,
+                PaymentType = _paymentType,
+                Status = _invoiceStatus,
+                Discount = _discount,
+                TaxRate = _taxRate,
+                ShippingCost = _shippingCost,
+                OverheadCost = _overheadCost
+            };
+
+            var items = _invoiceLines
+                .Select(line => new InvoiceItem
+                {
+                    ProductId = line.Product.Id,
+                    Quantity = line.Quantity,
+                    UnitPrice = line.UnitPrice,
+                    LineDiscount = line.LineDiscount,
+                    LineTax = line.LineTax
+                })
+                .ToList();
+
+            await InvoiceRepository.CreateInvoiceAsync(invoice, items);
+
+            var invoiceNumber = invoice.InvoiceNumber;
+            Exception? printException = null;
+
+            if (printAfterSave)
+            {
+                try
+                {
+                    await PrintService.PrintInvoiceAsync(
+                        invoice,
+                        _printPaperSize);
+                }
+                catch (Exception exception)
+                {
+                    printException = exception;
+                }
+            }
+
+            ResetInvoiceState(clearSuccessMessage: false);
+            _successMessage = string.Format(
+                T("InvoiceSavedMessage"),
+                invoiceNumber);
+            await LoadCatalogAsync();
+
+            if (printException is not null)
+            {
+                _errorMessage =
+                    $"{T("PrintFailed")} {printException.Message}";
+            }
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private void ResetInvoice()
+    {
+        ResetInvoiceState(clearSuccessMessage: true);
+    }
+
+    private void ResetInvoiceState(bool clearSuccessMessage)
+    {
+        _invoiceLines.Clear();
+        _productSearch = string.Empty;
+        _customerName = string.Empty;
+        _customerPhone = string.Empty;
+        _paymentType = PaymentType.Cash;
+        _invoiceStatus = InvoiceStatus.Settled;
+        _discount = 0m;
+        _taxRate = 0m;
+        _shippingCost = 0m;
+        _overheadCost = 0m;
+        _errorMessage = null;
+
+        if (clearSuccessMessage)
+        {
+            _successMessage = null;
+        }
+    }
+
+    private void ClearNotifications()
+    {
+        _successMessage = null;
+        _errorMessage = null;
+    }
+
+    private string? ValidateLine(InvoiceLineModel line)
+    {
+        if (double.IsNaN(line.Quantity) ||
+            double.IsInfinity(line.Quantity) ||
+            line.Quantity <= 0)
+        {
+            return T("QuantityPositive");
+        }
+
+        if (line.Quantity > line.AvailableStock)
+        {
+            return string.Format(
+                T("OnlyStockAvailable"),
+                Number(line.AvailableStock),
+                line.Product.Unit);
+        }
+
+        if (line.UnitPrice < 0)
+        {
+            return T("UnitPriceNonNegative");
+        }
+
+        if (line.LineDiscount < 0 ||
+            line.LineDiscount > line.GrossAmount)
+        {
+            return T("LineDiscountValidation");
+        }
+
+        if (line.LineTax < 0)
+        {
+            return T("LineTaxValidation");
+        }
+
+        return null;
+    }
+
+    private double GetAvailableStock(Product product)
+    {
+        return product.WarehouseStocks
+            .Where(stock =>
+                stock.WarehouseId == _selectedWarehouseId &&
+                !stock.IsDeleted)
+            .Select(stock => stock.CurrentStock)
+            .SingleOrDefault();
+    }
+
+    private decimal GetTierPrice(Product product)
+    {
+        return _priceTier switch
+        {
+            PriceTier.Wholesale => product.WholesalePrice,
+            PriceTier.Partner => product.PartnerPrice,
+            _ => product.RetailPrice
+        };
+    }
+
+    private static bool TryParseDecimal(
+        string? rawValue,
+        out decimal value)
+    {
+        return decimal.TryParse(
+                   rawValue,
+                   System.Globalization.NumberStyles.Number,
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   out value) ||
+               decimal.TryParse(rawValue, out value);
+    }
+
+    private static bool TryParseDouble(
+        string? rawValue,
+        out double value)
+    {
+        return double.TryParse(
+                   rawValue,
+                   System.Globalization.NumberStyles.Float,
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   out value) ||
+               double.TryParse(rawValue, out value);
+    }
+
+    private static decimal Round(decimal value)
+    {
+        return decimal.Round(
+            value,
+            2,
+            MidpointRounding.AwayFromZero);
+    }
+
+    private static string FormatInput(decimal value)
+    {
+        return value.ToString(
+            "0.##",
+            System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatInput(double value)
+    {
+        return value.ToString(
+            "0.####",
+            System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string GetInitial(string name)
+    {
+        return string.IsNullOrWhiteSpace(name)
+            ? "P"
+            : name.Trim()[0].ToString().ToUpperInvariant();
+    }
+
+    private sealed class InvoiceLineModel
+    {
+        public required Product Product { get; init; }
+
+        public double AvailableStock { get; init; }
+
+        public double Quantity { get; set; }
+
+        public decimal UnitPrice { get; set; }
+
+        public decimal LineDiscount { get; set; }
+
+        public decimal LineTax { get; set; }
+
+        public string? ErrorMessage { get; set; }
+
+        public decimal GrossAmount => Round(
+            Convert.ToDecimal(Quantity) * UnitPrice);
+
+        public decimal LineTotal => Round(
+            GrossAmount - LineDiscount + LineTax);
+    }
+}

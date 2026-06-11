@@ -1,0 +1,662 @@
+@page "/purchases"
+@inherits LocalizedComponentBase
+@using System.Security.Cryptography
+@using System.Text
+@using AdvancedAccounting.Modules.Inventory.Services
+@inject IProductRepository ProductRepository
+@inject IWarehouseRepository WarehouseRepository
+@inject IPurchaseInvoiceRepository PurchaseInvoiceRepository
+@inject PricingService PricingService
+
+<PageTitle>@T("PurchaseInvoices")</PageTitle>
+
+<div class="page-stack">
+    <section class="page-heading">
+        <div>
+            <p class="eyebrow">@T("Procurement")</p>
+            <h1 class="page-title">@T("CreatePurchaseInvoice")</h1>
+            <p class="page-subtitle">@T("PurchaseInvoiceSubtitle")</p>
+        </div>
+
+        <button class="secondary-button"
+                type="button"
+                disabled="@_isSaving"
+                @onclick="Reset">
+            @T("ClearInvoice")
+        </button>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <div class="alert alert-success" role="status">
+            <strong>@T("SavedSuccessfully")</strong>
+            <span>@_successMessage</span>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-error" role="alert">
+            <strong>@T("OperationFailed")</strong>
+            <span>@_errorMessage</span>
+        </div>
+    }
+
+    <div class="pos-layout">
+        <section class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2 class="panel-title">@T("PurchaseItems")</h2>
+                    <p class="panel-subtitle">@T("PurchaseItemsSubtitle")</p>
+                </div>
+            </div>
+
+            <div class="form-grid" style="padding:1rem">
+                <div class="field-group">
+                    <label for="purchase-warehouse">@T("DestinationWarehouse")</label>
+                    <select id="purchase-warehouse"
+                            class="form-control-erp"
+                            @bind="_warehouseId">
+                        <option value="@Guid.Empty">@T("SelectWarehouse")</option>
+                        @foreach (var warehouse in _warehouses)
+                        {
+                            <option value="@warehouse.Id">
+                                @warehouse.Name (@warehouse.Code)
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="field-group">
+                    <label for="purchase-product">@T("AddProduct")</label>
+                    <select id="purchase-product"
+                            class="form-control-erp"
+                            value="@Guid.Empty"
+                            @onchange="AddSelectedProduct">
+                        <option value="@Guid.Empty">@T("SelectProduct")</option>
+                        @foreach (var product in AvailableProducts)
+                        {
+                            <option value="@product.Id">
+                                @product.Name - @product.Sku
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="field-group">
+                    <label for="default-markup">@T("DefaultMarkup")</label>
+                    <input id="default-markup"
+                           class="form-control-erp"
+                           type="number"
+                           min="0"
+                           step="0.1"
+                           value="@FormatInput(_defaultMarkup)"
+                           @oninput="UpdateDefaultMarkup" />
+                    <small class="field-help">@T("DefaultMarkupHelp")</small>
+                </div>
+            </div>
+
+            @if (_isLoading)
+            {
+                <div class="loading-state">
+                    <span class="spinner"></span>
+                    <p>@T("LoadingInventory")</p>
+                </div>
+            }
+            else if (_lines.Count == 0)
+            {
+                <div class="empty-state">
+                    <p class="empty-title">@T("NoPurchaseItems")</p>
+                    <p class="empty-copy">@T("AddPurchaseItemsHint")</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-shell">
+                    <table class="data-table" style="min-width:78rem">
+                        <thead>
+                            <tr>
+                                <th>@T("Product")</th>
+                                <th>@T("Quantity")</th>
+                                <th>@T("UnitCost")</th>
+                                <th>@T("LineDiscount")</th>
+                                <th>@T("LineTax")</th>
+                                <th>@T("SuggestedRetailPrice")</th>
+                                <th>@T("RetailPrice")</th>
+                                <th>@T("LineTotal")</th>
+                                <th>@T("Actions")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in _lines)
+                            {
+                                <tr @key="line.Product.Id">
+                                    <td>
+                                        <strong>@line.Product.Name</strong>
+                                        <small class="field-help">@line.Product.Sku</small>
+                                    </td>
+                                    <td>
+                                        <input class="table-number-input"
+                                               type="number"
+                                               min="0.0001"
+                                               step="0.01"
+                                               value="@FormatInput(line.Quantity)"
+                                               @oninput="eventArgs => UpdateQuantity(line, eventArgs)" />
+                                    </td>
+                                    <td>
+                                        <input class="table-number-input"
+                                               type="number"
+                                               min="0"
+                                               step="0.01"
+                                               value="@FormatInput(line.UnitCost)"
+                                               @oninput="eventArgs => UpdateUnitCost(line, eventArgs)" />
+                                    </td>
+                                    <td>
+                                        <input class="table-number-input"
+                                               type="number"
+                                               min="0"
+                                               step="0.01"
+                                               value="@FormatInput(line.LineDiscount)"
+                                               @oninput="eventArgs => UpdateLineDiscount(line, eventArgs)" />
+                                    </td>
+                                    <td>
+                                        <input class="table-number-input"
+                                               type="number"
+                                               min="0"
+                                               step="0.01"
+                                               value="@FormatInput(line.LineTax)"
+                                               @oninput="eventArgs => UpdateLineTax(line, eventArgs)" />
+                                    </td>
+                                    <td>
+                                        <div>
+                                            <strong>@Money(line.SuggestedRetailPrice)</strong>
+                                            <button class="text-button"
+                                                    type="button"
+                                                    @onclick="() => UseSuggestedPrice(line)">
+                                                @T("UseSuggestedPrice")
+                                            </button>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <input class="table-number-input"
+                                               type="number"
+                                               min="0"
+                                               step="0.01"
+                                               value="@FormatInput(line.RetailPrice)"
+                                               @oninput="eventArgs => UpdateRetailPrice(line, eventArgs)" />
+                                    </td>
+                                    <td><strong>@Money(line.LineTotal)</strong></td>
+                                    <td>
+                                        <button class="table-action danger-action"
+                                                type="button"
+                                                @onclick="() => RemoveLine(line)">
+                                            @T("Delete")
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <aside>
+            <div class="panel checkout-panel">
+                <div class="panel-heading">
+                    <div>
+                        <h2 class="panel-title">@T("PurchaseSummary")</h2>
+                        <p class="panel-subtitle">@T("AtomicPurchaseNote")</p>
+                    </div>
+                </div>
+
+                <div class="checkout-form">
+                    <div class="field-group">
+                        <label for="supplier-name">@T("SupplierName")</label>
+                        <input id="supplier-name"
+                               class="form-control-erp"
+                               maxlength="200"
+                               @bind="_supplierName" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="purchase-discount">@T("Discount")</label>
+                        <input id="purchase-discount"
+                               class="form-control-erp"
+                               type="number"
+                               min="0"
+                               step="0.01"
+                               value="@FormatInput(_discount)"
+                               @oninput="UpdateDiscount" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="purchase-tax">@T("Tax")</label>
+                        <input id="purchase-tax"
+                               class="form-control-erp"
+                               type="number"
+                               min="0"
+                               step="0.01"
+                               value="@FormatInput(_tax)"
+                               @oninput="UpdateTax" />
+                    </div>
+
+                    <dl class="checkout-summary">
+                        <div>
+                            <dt>@T("Subtotal")</dt>
+                            <dd>@Money(GrossTotal)</dd>
+                        </div>
+                        <div>
+                            <dt>@T("LineDiscount")</dt>
+                            <dd>- @Money(LineDiscountTotal)</dd>
+                        </div>
+                        <div>
+                            <dt>@T("LineTax")</dt>
+                            <dd>@Money(LineTaxTotal)</dd>
+                        </div>
+                        <div>
+                            <dt>@T("Discount")</dt>
+                            <dd>- @Money(_discount)</dd>
+                        </div>
+                        <div>
+                            <dt>@T("Tax")</dt>
+                            <dd>@Money(_tax)</dd>
+                        </div>
+                        <div class="checkout-final">
+                            <dt>@T("FinalAmount")</dt>
+                            <dd>@Money(FinalAmount)</dd>
+                        </div>
+                    </dl>
+
+                    <button class="primary-button checkout-button"
+                            type="button"
+                            disabled="@(_isSaving || _lines.Count == 0)"
+                            @onclick="SaveAsync">
+                        @(_isSaving ? T("Saving") : T("SavePurchaseInvoice"))
+                    </button>
+                </div>
+            </div>
+        </aside>
+    </div>
+</div>
+
+@code {
+    private readonly List<Product> _products = [];
+    private readonly List<Warehouse> _warehouses = [];
+    private readonly List<PurchaseLineModel> _lines = [];
+    private Guid _warehouseId;
+    private string _supplierName = string.Empty;
+    private double _defaultMarkup;
+    private decimal _discount;
+    private decimal _tax;
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private string? _successMessage;
+    private string? _errorMessage;
+
+    private IEnumerable<Product> AvailableProducts =>
+        _products.Where(product =>
+            product.IsActive &&
+            _lines.All(line => line.Product.Id != product.Id));
+
+    private decimal GrossTotal =>
+        _lines.Sum(line => line.GrossAmount);
+
+    private decimal LineDiscountTotal =>
+        _lines.Sum(line => line.LineDiscount);
+
+    private decimal LineTaxTotal =>
+        _lines.Sum(line => line.LineTax);
+
+    private decimal FinalAmount => Round(
+        GrossTotal -
+        LineDiscountTotal -
+        _discount +
+        LineTaxTotal +
+        _tax);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _defaultMarkup =
+            PricingService.CurrentDefaultMarkupPercentage;
+
+        try
+        {
+            var productTask = ProductRepository.GetAllAsync();
+            var warehouseTask = WarehouseRepository.GetAllAsync();
+            await Task.WhenAll(productTask, warehouseTask);
+            _products.AddRange(await productTask);
+            _warehouses.AddRange(await warehouseTask);
+            _warehouseId = _warehouses
+                .FirstOrDefault(warehouse =>
+                    warehouse.Id == Warehouse.DefaultWarehouseId)
+                ?.Id ??
+                _warehouses.FirstOrDefault()?.Id ??
+                Guid.Empty;
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void AddSelectedProduct(ChangeEventArgs eventArgs)
+    {
+        if (!Guid.TryParse(
+                eventArgs.Value?.ToString(),
+                out var productId))
+        {
+            return;
+        }
+
+        var product = _products.FirstOrDefault(item =>
+            item.Id == productId);
+
+        if (product is null ||
+            _lines.Any(line => line.Product.Id == productId))
+        {
+            return;
+        }
+
+        var suggested = PricingService.SuggestPrice(
+            product.PurchasePrice,
+            _defaultMarkup);
+        _lines.Add(new PurchaseLineModel
+        {
+            Product = product,
+            Quantity = 1d,
+            UnitCost = product.PurchasePrice,
+            SuggestedRetailPrice = suggested,
+            RetailPrice = suggested
+        });
+        ClearMessages();
+    }
+
+    private void UpdateDefaultMarkup(ChangeEventArgs eventArgs)
+    {
+        if (!TryDouble(eventArgs.Value?.ToString(), out var value) ||
+            value < 0)
+        {
+            _errorMessage = T("ValidMarkup");
+            return;
+        }
+
+        _defaultMarkup = value;
+        _ = PricingService.SetDefaultMarginAsync(value);
+
+        foreach (var line in _lines)
+        {
+            RecalculateSuggestedPrice(line);
+        }
+
+        ClearMessages();
+    }
+
+    private void UpdateQuantity(
+        PurchaseLineModel line,
+        ChangeEventArgs eventArgs)
+    {
+        if (TryDouble(eventArgs.Value?.ToString(), out var value))
+        {
+            line.Quantity = value;
+        }
+    }
+
+    private void UpdateUnitCost(
+        PurchaseLineModel line,
+        ChangeEventArgs eventArgs)
+    {
+        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        {
+            line.UnitCost = value;
+            RecalculateSuggestedPrice(line);
+        }
+    }
+
+    private void UpdateLineDiscount(
+        PurchaseLineModel line,
+        ChangeEventArgs eventArgs)
+    {
+        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        {
+            line.LineDiscount = value;
+        }
+    }
+
+    private void UpdateLineTax(
+        PurchaseLineModel line,
+        ChangeEventArgs eventArgs)
+    {
+        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        {
+            line.LineTax = value;
+        }
+    }
+
+    private void UpdateRetailPrice(
+        PurchaseLineModel line,
+        ChangeEventArgs eventArgs)
+    {
+        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        {
+            line.RetailPrice = value;
+            line.IsRetailPriceManual = true;
+        }
+    }
+
+    private void UpdateDiscount(ChangeEventArgs eventArgs)
+    {
+        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        {
+            _discount = value;
+        }
+    }
+
+    private void UpdateTax(ChangeEventArgs eventArgs)
+    {
+        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        {
+            _tax = value;
+        }
+    }
+
+    private void UseSuggestedPrice(PurchaseLineModel line)
+    {
+        line.RetailPrice = line.SuggestedRetailPrice;
+        line.IsRetailPriceManual = false;
+    }
+
+    private void RecalculateSuggestedPrice(PurchaseLineModel line)
+    {
+        line.SuggestedRetailPrice = PricingService.SuggestPrice(
+            Math.Max(0m, line.UnitCost),
+            _defaultMarkup);
+
+        if (!line.IsRetailPriceManual)
+        {
+            line.RetailPrice = line.SuggestedRetailPrice;
+        }
+    }
+
+    private void RemoveLine(PurchaseLineModel line)
+    {
+        _lines.Remove(line);
+        ClearMessages();
+    }
+
+    private async Task SaveAsync()
+    {
+        ClearMessages();
+
+        if (string.IsNullOrWhiteSpace(_supplierName))
+        {
+            _errorMessage = T("SupplierRequired");
+            return;
+        }
+
+        if (_warehouseId == Guid.Empty)
+        {
+            _errorMessage = T("WarehouseRequired");
+            return;
+        }
+
+        if (_lines.Count == 0 ||
+            _lines.Any(line =>
+                line.Quantity <= 0 ||
+                line.UnitCost < 0 ||
+                line.LineDiscount < 0 ||
+                line.LineDiscount > line.GrossAmount ||
+                line.LineTax < 0 ||
+                line.RetailPrice < 0) ||
+            _discount < 0 ||
+            _discount > GrossTotal - LineDiscountTotal ||
+            _tax < 0)
+        {
+            _errorMessage = T("PurchaseValidationFailed");
+            return;
+        }
+
+        _isSaving = true;
+
+        try
+        {
+            var invoice = new PurchaseInvoice
+            {
+                SupplierId = CreateStableSupplierId(_supplierName),
+                SupplierName = _supplierName,
+                WarehouseId = _warehouseId,
+                Discount = _discount,
+                Tax = _tax
+            };
+            var items = _lines.Select(line =>
+                new PurchaseInvoiceItem
+                {
+                    ProductId = line.Product.Id,
+                    Quantity = line.Quantity,
+                    UnitCost = line.UnitCost,
+                    LineDiscount = line.LineDiscount,
+                    LineTax = line.LineTax,
+                    RetailPriceAfterPurchase = line.RetailPrice
+                }).ToList();
+
+            await PurchaseInvoiceRepository.CreateAsync(
+                invoice,
+                items);
+            _successMessage = string.Format(
+                T("PurchaseSavedMessage"),
+                invoice.InvoiceNumber);
+            Reset(clearMessage: false);
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private void Reset()
+    {
+        Reset(clearMessage: true);
+    }
+
+    private void Reset(bool clearMessage)
+    {
+        _lines.Clear();
+        _supplierName = string.Empty;
+        _discount = 0m;
+        _tax = 0m;
+        _errorMessage = null;
+
+        if (clearMessage)
+        {
+            _successMessage = null;
+        }
+    }
+
+    private void ClearMessages()
+    {
+        _successMessage = null;
+        _errorMessage = null;
+    }
+
+    private static Guid CreateStableSupplierId(string supplierName)
+    {
+        var normalized = supplierName.Trim().ToUpperInvariant();
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
+        return new Guid(hash.Take(16).ToArray());
+    }
+
+    private static bool TryDecimal(string? raw, out decimal value)
+    {
+        return decimal.TryParse(
+                   raw,
+                   System.Globalization.NumberStyles.Number,
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   out value) ||
+               decimal.TryParse(raw, out value);
+    }
+
+    private static bool TryDouble(string? raw, out double value)
+    {
+        return double.TryParse(
+                   raw,
+                   System.Globalization.NumberStyles.Float,
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   out value) ||
+               double.TryParse(raw, out value);
+    }
+
+    private static string FormatInput(decimal value)
+    {
+        return value.ToString(
+            "0.##",
+            System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatInput(double value)
+    {
+        return value.ToString(
+            "0.####",
+            System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static decimal Round(decimal value)
+    {
+        return decimal.Round(
+            value,
+            2,
+            MidpointRounding.AwayFromZero);
+    }
+
+    private sealed class PurchaseLineModel
+    {
+        public required Product Product { get; init; }
+
+        public double Quantity { get; set; }
+
+        public decimal UnitCost { get; set; }
+
+        public decimal LineDiscount { get; set; }
+
+        public decimal LineTax { get; set; }
+
+        public decimal SuggestedRetailPrice { get; set; }
+
+        public decimal RetailPrice { get; set; }
+
+        public bool IsRetailPriceManual { get; set; }
+
+        public decimal GrossAmount => Round(
+            UnitCost * Convert.ToDecimal(Quantity));
+
+        public decimal LineTotal => Round(
+            GrossAmount - LineDiscount + LineTax);
+    }
+}

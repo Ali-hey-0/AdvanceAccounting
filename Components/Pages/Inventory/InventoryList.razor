@@ -1,0 +1,1047 @@
+@page "/inventory"
+@inherits LocalizedComponentBase
+@using System.ComponentModel.DataAnnotations
+@inject IProductRepository ProductRepository
+@inject IWarehouseRepository WarehouseRepository
+@using AdvancedAccounting.Modules.Inventory.Services
+@inject PricingService PricingService
+@inject BarcodeService BarcodeService
+
+<PageTitle>@T("InventoryManagement")</PageTitle>
+
+<div class="page-stack">
+    <section class="page-heading">
+        <div>
+            <p class="eyebrow">@T("InventoryModule")</p>
+            <h1 class="page-title">@T("InventoryManagement")</h1>
+            <p class="page-subtitle">@T("InventorySubtitle")</p>
+        </div>
+
+        <button class="primary-button"
+                type="button"
+                @onclick="OpenAddModal">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+            </svg>
+            @T("AddProduct")
+        </button>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <div class="alert alert-success" role="status">
+            <strong>@T("SavedSuccessfully")</strong>
+            <span>@_successMessage</span>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-error" role="alert">
+            <strong>@T("InventoryOperationFailed")</strong>
+            <span>@_errorMessage</span>
+        </div>
+    }
+
+    <section class="panel inventory-toolbar">
+        <label class="search-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-4-4" />
+            </svg>
+            <input type="search"
+                   value="@_searchTerm"
+                   placeholder="@T("SearchProductPlaceholder")"
+                   @oninput="SearchChangedAsync" />
+        </label>
+
+        <div class="toolbar-summary">
+            <span>
+                @string.Format(
+                    T("ProductsCount"),
+                    Number(_totalCount))
+            </span>
+            <button class="text-button"
+                    type="button"
+                    disabled="@_isLoading"
+                    @onclick="LoadProductsAsync">
+                @T("RefreshList")
+            </button>
+        </div>
+    </section>
+
+    <section class="panel table-panel">
+        @if (_isLoading)
+        {
+            <div class="loading-state">
+                <span class="spinner"></span>
+                <p>@T("LoadingInventory")</p>
+            </div>
+        }
+        else if (FilteredProducts.Count == 0)
+        {
+            <div class="empty-state">
+                <div class="empty-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m4 7 8-4 8 4-8 4-8-4Z" />
+                        <path d="m4 7 8 4 8-4v10l-8 4-8-4V7Z" />
+                    </svg>
+                </div>
+                <p class="empty-title">
+                    @(string.IsNullOrWhiteSpace(_searchTerm)
+                        ? T("NoProducts")
+                        : T("NoSearchResults"))
+                </p>
+                <p class="empty-copy">
+                    @(string.IsNullOrWhiteSpace(_searchTerm)
+                        ? T("CreateFirstProduct")
+                        : T("TryDifferentSearch"))
+                </p>
+                @if (string.IsNullOrWhiteSpace(_searchTerm))
+                {
+                    <button class="primary-button"
+                            type="button"
+                            @onclick="OpenAddModal">
+                        @T("AddFirstProduct")
+                    </button>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="table-shell">
+                <table class="data-table inventory-table">
+                    <thead>
+                        <tr>
+                            <th>@T("Product")</th>
+                            <th>@T("SKU")</th>
+                            <th>@T("Barcodes")</th>
+                            <th>@T("PurchasePrice")</th>
+                            <th>@T("RetailPrice")</th>
+                            <th>@T("WholesalePrice")</th>
+                            <th>@T("PartnerPrice")</th>
+                            <th>@T("TotalStock")</th>
+                            <th>@T("Unit")</th>
+                            <th>@T("Status")</th>
+                            <th class="actions-column">@T("Actions")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var product in FilteredProducts)
+                        {
+                            <tr @key="product.Id">
+                                <td>
+                                    <div class="product-cell">
+                                        <span class="product-avatar">
+                                            @GetInitial(product.Name)
+                                        </span>
+                                        <div>
+                                            <strong>@product.Name</strong>
+                                            @if (!string.IsNullOrWhiteSpace(product.Description))
+                                            {
+                                                <small>@product.Description</small>
+                                            }
+                                        </div>
+                                    </div>
+                                </td>
+                                <td><span class="code-badge">@product.Sku</span></td>
+                                <td>
+                                    <span class="barcode-summary">
+                                        @GetBarcodeSummary(product)
+                                    </span>
+                                </td>
+                                <td>@Money(product.PurchasePrice)</td>
+                                <td>@Money(product.RetailPrice)</td>
+                                <td>@Money(product.WholesalePrice)</td>
+                                <td>@Money(product.PartnerPrice)</td>
+                                <td>
+                                    <span class="@GetStockBadgeClass(product.TotalStock)">
+                                        @Number(product.TotalStock)
+                                    </span>
+                                </td>
+                                <td>@product.Unit</td>
+                                <td>
+                                    <span class="@(product.IsActive
+                                        ? "status-badge status-active"
+                                        : "status-badge status-inactive")">
+                                        @(product.IsActive ? T("Active") : T("Inactive"))
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="row-actions">
+                                        <button class="table-action"
+                                                type="button"
+                                                title="@T("EditProductTitle")"
+                                                @onclick="() => OpenEditModal(product)">
+                                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                <path d="M12 20h9" />
+                                                <path d="m16.5 3.5 4 4L8 20l-5 1 1-5L16.5 3.5Z" />
+                                            </svg>
+                                            @T("Edit")
+                                        </button>
+                                        <button class="table-action danger-action"
+                                                type="button"
+                                                title="@T("DeleteProductTitle")"
+                                                @onclick="() => OpenDeleteModal(product)">
+                                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                <path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 10v7M14 10v7" />
+                                            </svg>
+                                            @T("Delete")
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="modal-actions">
+                <button class="secondary-button"
+                        type="button"
+                        disabled="@(_isLoading || _pageIndex <= 1)"
+                        @onclick="PreviousPageAsync">
+                    @T("PreviousPage")
+                </button>
+                <span>
+                    @string.Format(
+                        T("PageOf"),
+                        Number(_pageIndex),
+                        Number(_totalPages))
+                </span>
+                <button class="secondary-button"
+                        type="button"
+                        disabled="@(_isLoading || _pageIndex >= _totalPages)"
+                        @onclick="NextPageAsync">
+                    @T("NextPage")
+                </button>
+            </div>
+        }
+    </section>
+</div>
+
+@if (_isProductModalOpen)
+{
+    <div class="modal-backdrop" @onclick="CloseProductModal">
+        <section class="modal-panel modal-panel-wide"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="product-modal-title"
+                 @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <div>
+                    <p class="eyebrow">
+                        @(_editingProduct is null
+                            ? T("NewInventoryItem")
+                            : T("UpdateInventoryItem"))
+                    </p>
+                    <h2 id="product-modal-title" class="modal-title">
+                        @(_editingProduct is null
+                            ? T("AddProduct")
+                            : T("EditProduct"))
+                    </h2>
+                </div>
+                <button class="icon-button"
+                        type="button"
+                        aria-label="@T("CloseModal")"
+                        @onclick="CloseProductModal">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M6 6l12 12M18 6 6 18" />
+                    </svg>
+                </button>
+            </div>
+
+            <EditForm Model="_productForm" OnValidSubmit="SaveProductAsync">
+                <DataAnnotationsValidator />
+
+                <div class="form-grid">
+                    <div class="field-group field-span-2">
+                        <label for="product-name">@T("ProductName")</label>
+                        <InputText id="product-name"
+                                   class="form-control-erp"
+                                   @bind-Value="_productForm.Name" />
+                        <ValidationMessage For="() => _productForm.Name" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="product-sku">@T("SKU")</label>
+                        <InputText id="product-sku"
+                                   class="form-control-erp"
+                                   @bind-Value="_productForm.Sku" />
+                        <ValidationMessage For="() => _productForm.Sku" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="product-unit">@T("Unit")</label>
+                        <InputText id="product-unit"
+                                   class="form-control-erp"
+                                   placeholder="@T("UnitPlaceholder")"
+                                   @bind-Value="_productForm.Unit" />
+                        <ValidationMessage For="() => _productForm.Unit" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="purchase-price">@T("PurchasePrice")</label>
+                        <input id="purchase-price"
+                               class="form-control-erp"
+                               type="number"
+                               min="0"
+                               step="0.01"
+                               value="@FormatInput(_productForm.PurchasePrice)"
+                               @oninput="UpdatePurchasePrice" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="retail-price">@T("RetailPrice")</label>
+                        <input id="retail-price"
+                               class="form-control-erp"
+                               type="number"
+                               min="0"
+                               step="0.01"
+                               value="@FormatInput(_productForm.RetailPrice)"
+                               @oninput="UpdateRetailPrice" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="product-markup">@T("DefaultMarkup")</label>
+                        <input id="product-markup"
+                               class="form-control-erp"
+                               type="number"
+                               min="0"
+                               step="0.1"
+                               value="@FormatInput(_productForm.MarkupPercentage)"
+                               @oninput="UpdateMarkup" />
+                    </div>
+
+                    <div class="field-group">
+                        <label>@T("SuggestedRetailPrice")</label>
+                        <div class="read-only-value">
+                            @Money(_productForm.SuggestedRetailPrice)
+                        </div>
+                        <button class="text-button"
+                                type="button"
+                                @onclick="UseSuggestedPrice">
+                            @T("UseSuggestedPrice")
+                        </button>
+                    </div>
+
+                    <div class="field-group">
+                        <label for="wholesale-price">@T("WholesalePrice")</label>
+                        <InputNumber id="wholesale-price"
+                                     class="form-control-erp"
+                                     min="0"
+                                     step="0.01"
+                                     @bind-Value="_productForm.WholesalePrice" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="partner-price">@T("PartnerPrice")</label>
+                        <InputNumber id="partner-price"
+                                     class="form-control-erp"
+                                     min="0"
+                                     step="0.01"
+                                     @bind-Value="_productForm.PartnerPrice" />
+                    </div>
+
+                    <div class="field-group field-span-2">
+                        <label for="product-barcodes">@T("Barcodes")</label>
+                        <InputTextArea id="product-barcodes"
+                                       class="form-control-erp compact-textarea"
+                                       placeholder="@T("BarcodesPlaceholder")"
+                                       @bind-Value="_productForm.BarcodesText" />
+                        <button class="secondary-button"
+                                type="button"
+                                disabled="@_isGeneratingBarcode"
+                                @onclick="GenerateBarcodeAsync">
+                            @(_isGeneratingBarcode
+                                ? T("GeneratingBarcode")
+                                : T("GenerateBarcode"))
+                        </button>
+                    </div>
+
+                    @if (_editingProduct is null)
+                    {
+                        <div class="field-group">
+                            <label for="initial-warehouse">@T("InitialWarehouse")</label>
+                            <InputSelect id="initial-warehouse"
+                                         class="form-control-erp"
+                                         @bind-Value="_productForm.InitialWarehouseId">
+                                <option value="@Guid.Empty">@T("SelectWarehouse")</option>
+                                @foreach (var warehouse in _warehouses)
+                                {
+                                    <option value="@warehouse.Id">
+                                        @warehouse.Name (@warehouse.Code)
+                                    </option>
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <div class="field-group">
+                            <label for="initial-stock">@T("InitialStock")</label>
+                            <InputNumber id="initial-stock"
+                                         class="form-control-erp"
+                                         min="0"
+                                         step="0.01"
+                                         @bind-Value="_productForm.InitialStock" />
+                        </div>
+
+                        <div class="field-group">
+                            <label for="reorder-point">@T("ReorderPoint")</label>
+                            <InputNumber id="reorder-point"
+                                         class="form-control-erp"
+                                         min="0"
+                                         step="0.01"
+                                         @bind-Value="_productForm.InitialReorderPoint" />
+                            <small class="field-help">
+                                @T("ReorderPointHelp")
+                            </small>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="field-group field-span-2">
+                            <label>@T("TotalStock")</label>
+                            <div class="read-only-value">
+                                @Number(_editingProduct.TotalStock)
+                                @_editingProduct.Unit
+                            </div>
+                            <small class="field-help">
+                                @T("StockManagedPerWarehouse")
+                            </small>
+                        </div>
+                    }
+
+                    <div class="field-group field-span-2">
+                        <label for="product-description">@T("Description")</label>
+                        <InputTextArea id="product-description"
+                                       class="form-control-erp form-textarea"
+                                       @bind-Value="_productForm.Description" />
+                    </div>
+
+                    <label class="checkbox-field field-span-2">
+                        <InputCheckbox @bind-Value="_productForm.IsActive" />
+                        <span>
+                            <strong>@T("ActiveProduct")</strong>
+                            <small>@T("InactiveHistoryNote")</small>
+                        </span>
+                    </label>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_modalErrorMessage))
+                {
+                    <div class="alert alert-error modal-alert" role="alert">
+                        <span>@_modalErrorMessage</span>
+                    </div>
+                }
+
+                <div class="modal-actions">
+                    <button class="secondary-button"
+                            type="button"
+                            disabled="@_isSaving"
+                            @onclick="CloseProductModal">
+                        @T("Cancel")
+                    </button>
+                    <button class="primary-button"
+                            type="submit"
+                            disabled="@_isSaving">
+                        @(_isSaving ? T("Saving") : T("SaveProduct"))
+                    </button>
+                </div>
+            </EditForm>
+        </section>
+    </div>
+}
+
+@if (_productPendingDelete is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseDeleteModal">
+        <section class="modal-panel confirmation-panel"
+                 role="alertdialog"
+                 aria-modal="true"
+                 aria-labelledby="delete-modal-title"
+                 @onclick:stopPropagation="true">
+            <div class="danger-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 9v4M12 17h.01" />
+                    <path d="M10.3 3.9 2.7 17a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+                </svg>
+            </div>
+            <h2 id="delete-modal-title" class="modal-title">
+                @T("DeleteProductQuestion")
+            </h2>
+            <p class="confirmation-copy">
+                @string.Format(
+                    T("SoftDeleteDescription"),
+                    _productPendingDelete.Name)
+            </p>
+
+            @if (!string.IsNullOrWhiteSpace(_modalErrorMessage))
+            {
+                <div class="alert alert-error modal-confirmation-alert" role="alert">
+                    <span>@_modalErrorMessage</span>
+                </div>
+            }
+
+            <div class="modal-actions centered-actions">
+                <button class="secondary-button"
+                        type="button"
+                        disabled="@_isDeleting"
+                        @onclick="CloseDeleteModal">
+                    @T("Cancel")
+                </button>
+                <button class="danger-button"
+                        type="button"
+                        disabled="@_isDeleting"
+                        @onclick="DeleteProductAsync">
+                    @(_isDeleting ? T("Deleting") : T("DeleteProduct"))
+                </button>
+            </div>
+        </section>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "search")]
+    [Parameter]
+    public string? SearchQuery { get; set; }
+
+    private readonly List<Product> _products = [];
+    private readonly List<Warehouse> _warehouses = [];
+    private ProductFormModel _productForm = new();
+    private Product? _editingProduct;
+    private Product? _productPendingDelete;
+    private string _searchTerm = string.Empty;
+    private string? _errorMessage;
+    private string? _successMessage;
+    private string? _modalErrorMessage;
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private bool _isDeleting;
+    private bool _isGeneratingBarcode;
+    private bool _isProductModalOpen;
+    private int _pageIndex = 1;
+    private const int PageSize = 50;
+    private int _totalCount;
+    private int _totalPages;
+
+    private List<Product> FilteredProducts => _products;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var productsTask = LoadProductsAsync();
+        var warehousesTask = LoadWarehousesAsync();
+        await Task.WhenAll(productsTask, warehousesTask);
+    }
+
+    protected override void OnParametersSet()
+    {
+        _searchTerm = SearchQuery?.Trim() ?? string.Empty;
+    }
+
+    private async Task LoadProductsAsync()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+
+        try
+        {
+            var page = await ProductRepository.GetPagedAsync(
+                _searchTerm,
+                _pageIndex,
+                PageSize);
+            _products.Clear();
+            _products.AddRange(page.Items);
+            _totalCount = page.TotalCount;
+            _totalPages = page.TotalPages;
+
+            if (_totalPages > 0 &&
+                _pageIndex > _totalPages)
+            {
+                _pageIndex = _totalPages;
+                await LoadProductsAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task SearchChangedAsync(ChangeEventArgs eventArgs)
+    {
+        _searchTerm = eventArgs.Value?.ToString()?.Trim() ??
+            string.Empty;
+        _pageIndex = 1;
+        await LoadProductsAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_pageIndex <= 1)
+        {
+            return;
+        }
+
+        _pageIndex--;
+        await LoadProductsAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (_pageIndex >= _totalPages)
+        {
+            return;
+        }
+
+        _pageIndex++;
+        await LoadProductsAsync();
+    }
+
+    private async Task LoadWarehousesAsync()
+    {
+        try
+        {
+            _warehouses.Clear();
+            _warehouses.AddRange(await WarehouseRepository.GetAllAsync());
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+    }
+
+    private void OpenAddModal()
+    {
+        ClearMessages();
+        _editingProduct = null;
+        _productForm = new ProductFormModel
+        {
+            MarkupPercentage =
+                PricingService.CurrentDefaultMarkupPercentage,
+            InitialWarehouseId = _warehouses
+                .FirstOrDefault(item =>
+                    item.Id == Warehouse.DefaultWarehouseId)
+                ?.Id ??
+                _warehouses.FirstOrDefault()?.Id ??
+                Guid.Empty
+        };
+        _isProductModalOpen = true;
+    }
+
+    private void OpenEditModal(Product product)
+    {
+        ClearMessages();
+        _editingProduct = product;
+        _productForm = new ProductFormModel
+        {
+            Name = product.Name,
+            Sku = product.Sku,
+            Description = product.Description,
+            PurchasePrice = product.PurchasePrice,
+            RetailPrice = product.RetailPrice,
+            SuggestedRetailPrice = PricingService.SuggestPrice(
+                product.PurchasePrice,
+                PricingService.CurrentDefaultMarkupPercentage),
+            MarkupPercentage =
+                PricingService.CurrentDefaultMarkupPercentage,
+            IsRetailPriceManual = true,
+            WholesalePrice = product.WholesalePrice,
+            PartnerPrice = product.PartnerPrice,
+            BarcodesText = string.Join(
+                Environment.NewLine,
+                product.Barcodes
+                    .Where(barcode => !barcode.IsDeleted)
+                    .Select(barcode => barcode.Value)),
+            Unit = product.Unit,
+            IsActive = product.IsActive
+        };
+        _isProductModalOpen = true;
+    }
+
+    private void CloseProductModal()
+    {
+        if (_isSaving)
+        {
+            return;
+        }
+
+        _isProductModalOpen = false;
+        _modalErrorMessage = null;
+    }
+
+    private async Task SaveProductAsync()
+    {
+        _isSaving = true;
+        _modalErrorMessage = null;
+
+        try
+        {
+            if (_editingProduct is null &&
+                _productForm.InitialWarehouseId == Guid.Empty)
+            {
+                throw new InvalidOperationException(T("WarehouseRequired"));
+            }
+
+            if (_editingProduct is null)
+            {
+                var newProduct = MapFormToProduct(new Product());
+                newProduct.WarehouseStocks.Add(new WarehouseStock
+                {
+                    ProductId = newProduct.Id,
+                    WarehouseId = _productForm.InitialWarehouseId,
+                    CurrentStock = _productForm.InitialStock,
+                    ReorderPoint = _productForm.InitialReorderPoint
+                });
+
+                await ProductRepository.AddAsync(newProduct);
+                _successMessage = string.Format(
+                    T("ProductAdded"),
+                    newProduct.Name);
+            }
+            else
+            {
+                var updatedProduct = MapFormToProduct(
+                    ClonePersistedProduct(_editingProduct));
+                await ProductRepository.UpdateAsync(updatedProduct);
+                _successMessage = string.Format(
+                    T("ProductUpdated"),
+                    updatedProduct.Name);
+            }
+
+            _isProductModalOpen = false;
+            await LoadProductsAsync();
+        }
+        catch (Exception exception)
+        {
+            _modalErrorMessage = exception.Message;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private void OpenDeleteModal(Product product)
+    {
+        ClearMessages();
+        _productPendingDelete = product;
+    }
+
+    private void CloseDeleteModal()
+    {
+        if (!_isDeleting)
+        {
+            _productPendingDelete = null;
+            _modalErrorMessage = null;
+        }
+    }
+
+    private async Task DeleteProductAsync()
+    {
+        if (_productPendingDelete is null)
+        {
+            return;
+        }
+
+        _isDeleting = true;
+        _errorMessage = null;
+
+        try
+        {
+            var productName = _productPendingDelete.Name;
+            await ProductRepository.DeleteAsync(_productPendingDelete.Id);
+            _productPendingDelete = null;
+            _successMessage = string.Format(
+                T("ProductRemoved"),
+                productName);
+            await LoadProductsAsync();
+        }
+        catch (Exception exception)
+        {
+            _modalErrorMessage = exception.Message;
+        }
+        finally
+        {
+            _isDeleting = false;
+        }
+    }
+
+    private Product MapFormToProduct(Product product)
+    {
+        product.Name = _productForm.Name.Trim();
+        product.Sku = _productForm.Sku.Trim();
+        product.Description = string.IsNullOrWhiteSpace(
+            _productForm.Description)
+            ? null
+            : _productForm.Description.Trim();
+        product.PurchasePrice = _productForm.PurchasePrice;
+        product.RetailPrice = _productForm.RetailPrice;
+        product.WholesalePrice = _productForm.WholesalePrice;
+        product.PartnerPrice = _productForm.PartnerPrice;
+        product.Unit = _productForm.Unit.Trim();
+        product.IsActive = _productForm.IsActive;
+        product.Barcodes = ParseBarcodes(_productForm.BarcodesText)
+            .Select(value => new ProductBarcode
+            {
+                ProductId = product.Id,
+                Value = value
+            })
+            .ToList();
+
+        return product;
+    }
+
+    private static Product ClonePersistedProduct(Product source)
+    {
+        return new Product
+        {
+            Id = source.Id,
+            Name = source.Name,
+            Sku = source.Sku,
+            Description = source.Description,
+            PurchasePrice = source.PurchasePrice,
+            RetailPrice = source.RetailPrice,
+            WholesalePrice = source.WholesalePrice,
+            PartnerPrice = source.PartnerPrice,
+            Unit = source.Unit,
+            IsActive = source.IsActive,
+            WarehouseStocks = source.WarehouseStocks
+                .Select(stock => new WarehouseStock
+                {
+                    Id = stock.Id,
+                    ProductId = stock.ProductId,
+                    WarehouseId = stock.WarehouseId,
+                    CurrentStock = stock.CurrentStock,
+                    ReorderPoint = stock.ReorderPoint,
+                    IsSynced = stock.IsSynced,
+                    IsDeleted = stock.IsDeleted,
+                    CreatedAt = stock.CreatedAt,
+                    UpdatedAt = stock.UpdatedAt,
+                    ServerId = stock.ServerId
+                })
+                .ToList(),
+            IsSynced = source.IsSynced,
+            IsDeleted = source.IsDeleted,
+            CreatedAt = source.CreatedAt,
+            UpdatedAt = source.UpdatedAt,
+            ServerId = source.ServerId
+        };
+    }
+
+    private static IEnumerable<string> ParseBarcodes(string? rawValue)
+    {
+        return (rawValue ?? string.Empty)
+            .Split(
+                [',', ';', '\r', '\n'],
+                StringSplitOptions.RemoveEmptyEntries |
+                StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void ClearMessages()
+    {
+        _errorMessage = null;
+        _successMessage = null;
+        _modalErrorMessage = null;
+    }
+
+    private void UpdatePurchasePrice(ChangeEventArgs eventArgs)
+    {
+        if (!TryDecimal(eventArgs.Value?.ToString(), out var value))
+        {
+            return;
+        }
+
+        _productForm.PurchasePrice = value;
+        RecalculateSuggestedPrice();
+    }
+
+    private void UpdateRetailPrice(ChangeEventArgs eventArgs)
+    {
+        if (!TryDecimal(eventArgs.Value?.ToString(), out var value))
+        {
+            return;
+        }
+
+        _productForm.RetailPrice = value;
+        _productForm.IsRetailPriceManual = true;
+    }
+
+    private void UpdateMarkup(ChangeEventArgs eventArgs)
+    {
+        if (!double.TryParse(
+                eventArgs.Value?.ToString(),
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var value) &&
+            !double.TryParse(eventArgs.Value?.ToString(), out value))
+        {
+            return;
+        }
+
+        if (value < 0 || double.IsNaN(value) || double.IsInfinity(value))
+        {
+            return;
+        }
+
+        _productForm.MarkupPercentage = value;
+        _ = PricingService.SetDefaultMarginAsync(value);
+        RecalculateSuggestedPrice();
+    }
+
+    private void RecalculateSuggestedPrice()
+    {
+        _productForm.SuggestedRetailPrice =
+            PricingService.SuggestPrice(
+                Math.Max(0m, _productForm.PurchasePrice),
+                _productForm.MarkupPercentage);
+
+        if (!_productForm.IsRetailPriceManual)
+        {
+            _productForm.RetailPrice =
+                _productForm.SuggestedRetailPrice;
+        }
+    }
+
+    private void UseSuggestedPrice()
+    {
+        _productForm.RetailPrice =
+            _productForm.SuggestedRetailPrice;
+        _productForm.IsRetailPriceManual = false;
+    }
+
+    private async Task GenerateBarcodeAsync()
+    {
+        _isGeneratingBarcode = true;
+        _modalErrorMessage = null;
+
+        try
+        {
+            var barcode =
+                await BarcodeService.GenerateUniqueBarcodeAsync();
+            var barcodes = ParseBarcodes(
+                    _productForm.BarcodesText)
+                .Append(barcode)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            _productForm.BarcodesText = string.Join(
+                Environment.NewLine,
+                barcodes);
+        }
+        catch (Exception exception)
+        {
+            _modalErrorMessage = exception.Message;
+        }
+        finally
+        {
+            _isGeneratingBarcode = false;
+        }
+    }
+
+    private static bool TryDecimal(
+        string? rawValue,
+        out decimal value)
+    {
+        return decimal.TryParse(
+                   rawValue,
+                   System.Globalization.NumberStyles.Number,
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   out value) ||
+               decimal.TryParse(rawValue, out value);
+    }
+
+    private static string FormatInput(decimal value)
+    {
+        return value.ToString(
+            "0.##",
+            System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatInput(double value)
+    {
+        return value.ToString(
+            "0.####",
+            System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string GetBarcodeSummary(Product product)
+    {
+        var barcodes = product.Barcodes
+            .Where(barcode => !barcode.IsDeleted)
+            .Select(barcode => barcode.Value)
+            .Take(3)
+            .ToList();
+
+        return barcodes.Count == 0
+            ? "-"
+            : string.Join(", ", barcodes);
+    }
+
+    private static string GetInitial(string name)
+    {
+        return string.IsNullOrWhiteSpace(name)
+            ? "P"
+            : name.Trim()[0].ToString().ToUpperInvariant();
+    }
+
+    private static string GetStockBadgeClass(double stock)
+    {
+        return stock switch
+        {
+            <= 0 => "stock-badge stock-critical",
+            <= 5 => "stock-badge stock-low",
+            _ => "stock-badge stock-healthy"
+        };
+    }
+
+    private sealed class ProductFormModel
+    {
+        [Required]
+        [StringLength(200)]
+        public string Name { get; set; } = string.Empty;
+
+        [Required]
+        [StringLength(64)]
+        public string Sku { get; set; } = string.Empty;
+
+        [StringLength(1000)]
+        public string? Description { get; set; }
+
+        [Range(typeof(decimal), "0", "79228162514264337593543950335")]
+        public decimal PurchasePrice { get; set; }
+
+        [Range(typeof(decimal), "0", "79228162514264337593543950335")]
+        public decimal RetailPrice { get; set; }
+
+        public decimal SuggestedRetailPrice { get; set; }
+
+        public double MarkupPercentage { get; set; } = 20d;
+
+        public bool IsRetailPriceManual { get; set; }
+
+        [Range(typeof(decimal), "0", "79228162514264337593543950335")]
+        public decimal WholesalePrice { get; set; }
+
+        [Range(typeof(decimal), "0", "79228162514264337593543950335")]
+        public decimal PartnerPrice { get; set; }
+
+        public string? BarcodesText { get; set; }
+
+        public Guid InitialWarehouseId { get; set; }
+
+        [Range(0d, double.MaxValue)]
+        public double InitialStock { get; set; }
+
+        [Range(0d, double.MaxValue)]
+        public double InitialReorderPoint { get; set; }
+
+        [Required]
+        [StringLength(50)]
+        public string Unit { get; set; } = string.Empty;
+
+        public bool IsActive { get; set; } = true;
+    }
+}

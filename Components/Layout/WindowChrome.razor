@@ -1,0 +1,100 @@
+@inherits LocalizedComponentBase
+@inject IWindowService WindowService
+
+<div class="window-chrome"
+     aria-label="@T("WindowControls")">
+    <button class="window-chrome-drag"
+            type="button"
+            disabled="@(!WindowService.IsSupported)"
+            aria-label="@T("AppName")"
+            @onpointerdown="BeginDragAsync">
+        <span class="window-chrome-mark">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 4h14v16H5z" />
+                <path d="M8 8h8M8 12h3M8 16h3M14 12h2M14 16h2" />
+            </svg>
+        </span>
+        <span class="window-chrome-title">AdvancedAccounting</span>
+        <span class="window-chrome-status">
+            <span></span>
+            @T("OfflineReady")
+        </span>
+    </button>
+
+    <div class="window-chrome-actions" dir="ltr">
+        <button class="window-control-button"
+                type="button"
+                disabled="@(!WindowService.IsSupported)"
+                aria-label="@T("MinimizeWindow")"
+                title="@T("MinimizeWindow")"
+                @onclick="WindowService.MinimizeAsync"
+                @onpointerdown:stopPropagation="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12h14" />
+            </svg>
+        </button>
+
+        <button class="window-control-button"
+                type="button"
+                disabled="@(!WindowService.IsSupported)"
+                aria-label="@MaximizeLabel"
+                title="@MaximizeLabel"
+                @onclick="WindowService.ToggleMaximizeAsync"
+                @onpointerdown:stopPropagation="true">
+            @if (WindowService.CurrentMode == AppWindowMode.Maximized)
+            {
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="7" y="5" width="12" height="12" rx="1" />
+                    <path d="M5 8H4v12h12v-1" />
+                </svg>
+            }
+            else
+            {
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="5" y="5" width="14" height="14" rx="1" />
+                </svg>
+            }
+        </button>
+
+        <button class="window-control-button window-close-button"
+                type="button"
+                disabled="@(!WindowService.IsSupported)"
+                aria-label="@T("CloseWindow")"
+                title="@T("CloseWindow")"
+                @onclick="WindowService.CloseAsync"
+                @onpointerdown:stopPropagation="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+        </button>
+    </div>
+</div>
+
+@code {
+    private string MaximizeLabel =>
+        WindowService.CurrentMode == AppWindowMode.Maximized
+            ? T("RestoreWindow")
+            : T("MaximizeWindow");
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        WindowService.ModeChanged += HandleModeChanged;
+    }
+
+    private Task BeginDragAsync()
+    {
+        return WindowService.BeginDragAsync();
+    }
+
+    public override void Dispose()
+    {
+        WindowService.ModeChanged -= HandleModeChanged;
+        base.Dispose();
+    }
+
+    private void HandleModeChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+}

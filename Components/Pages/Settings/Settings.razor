@@ -1,0 +1,628 @@
+@page "/settings"
+@inherits LocalizedComponentBase
+@inject IBackupService BackupService
+@inject IWindowService WindowService
+@inject IPrintService PrintService
+@inject RegionService RegionService
+@inject ThemeService ThemeService
+
+<PageTitle>@T("BackupSettings")</PageTitle>
+
+<div class="page-stack">
+    <section class="page-heading">
+        <div>
+            <p class="eyebrow">@T("OfflineDataSafety")</p>
+            <h1 class="page-title">@T("BackupSettings")</h1>
+            <p class="page-subtitle">@T("BackupSubtitle")</p>
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <div class="alert alert-success" role="status">
+            <strong>@T("OperationCompleted")</strong>
+            <span>@_successMessage</span>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-error" role="alert">
+            <strong>@T("OperationFailed")</strong>
+            <span>@_errorMessage</span>
+        </div>
+    }
+
+    <section class="panel region-settings-panel">
+        <div class="region-settings-heading">
+            <div>
+                <p class="eyebrow">@T("ActiveRegion")</p>
+                <h2>@T("RegionalConfiguration")</h2>
+                <p>@T("RegionalConfigurationDescription")</p>
+            </div>
+            <span class="region-active-badge">
+                @T(GetRegionTranslationKey(
+                    RegionService.CurrentRegion))
+            </span>
+        </div>
+
+        <div class="region-grid">
+            @foreach (var region in RegionOptions)
+            {
+                var settings = RegionService.GetSettings(region);
+                var isActive =
+                    RegionService.CurrentRegion == region;
+
+                <button class="@GetRegionOptionClass(isActive)"
+                        type="button"
+                        disabled="@_isRegionWorking"
+                        aria-pressed="@isActive"
+                        @onclick="() => ChangeRegionAsync(region)">
+                    <span class="region-option-header">
+                        <span class="region-monogram">
+                            @GetRegionMonogram(region)
+                        </span>
+                        <span class="region-option-title">
+                            <strong>
+                                @T(GetRegionTranslationKey(region))
+                            </strong>
+                            <small>
+                                @GetRegionNativeName(region)
+                            </small>
+                        </span>
+                        @if (isActive)
+                        {
+                            <span class="region-check"
+                                  aria-label="@T("ActiveRegion")">
+                                <svg viewBox="0 0 24 24"
+                                     aria-hidden="true">
+                                    <path d="m5 12 4 4L19 6" />
+                                </svg>
+                            </span>
+                        }
+                    </span>
+
+                    <span class="region-meta-grid">
+                        <span>
+                            <small>@T("Currency")</small>
+                            <strong>@settings.CurrencySymbol</strong>
+                        </span>
+                        <span>
+                            <small>@T("Calendar")</small>
+                            <strong>
+                                @T(settings.CalendarType)
+                            </strong>
+                        </span>
+                        <span>
+                            <small>@T("Direction")</small>
+                            <strong>
+                                @T(settings.IsRtl ? "Rtl" : "Ltr")
+                            </strong>
+                        </span>
+                        <span>
+                            <small>@T("Typography")</small>
+                            <strong>@settings.FontFamily</strong>
+                        </span>
+                    </span>
+                </button>
+            }
+        </div>
+    </section>
+
+    <section class="panel theme-gallery-panel">
+        <div class="theme-gallery-heading">
+            <div>
+                <p class="eyebrow">@T("ActiveTheme")</p>
+                <h2>@T("ThemeGallery")</h2>
+                <p>@T("ThemeGalleryDescription")</p>
+            </div>
+            <span class="theme-active-badge">
+                @T(GetThemeTranslationKey(
+                    ThemeService.CurrentTheme.Id))
+            </span>
+        </div>
+
+        <div class="theme-gallery-grid">
+            @foreach (var theme in ThemeService.Themes)
+            {
+                var isActive =
+                    ThemeService.CurrentTheme.Id == theme.Id;
+
+                <button class="@GetThemeCardClass(isActive)"
+                        type="button"
+                        disabled="@_isThemeWorking"
+                        aria-pressed="@isActive"
+                        @onclick="() => ChangeThemeAsync(theme)">
+                    <span class="theme-preview"
+                          style="@GetThemePreviewStyle(theme)">
+                        <span class="theme-preview-sidebar"></span>
+                        <span class="theme-preview-content">
+                            <span></span>
+                            <span></span>
+                            <span></span>
+                        </span>
+                    </span>
+
+                    <span class="theme-card-copy">
+                        <span>
+                            <strong>
+                                @T(GetThemeTranslationKey(theme.Id))
+                            </strong>
+                            <small>
+                                @(theme.IsPremium
+                                    ? T("PremiumTheme")
+                                    : T("FreeTheme"))
+                            </small>
+                        </span>
+                        @if (isActive)
+                        {
+                            <span class="theme-check"
+                                  aria-label="@T("ActiveTheme")">
+                                <svg viewBox="0 0 24 24"
+                                     aria-hidden="true">
+                                    <path d="m5 12 4 4L19 6" />
+                                </svg>
+                            </span>
+                        }
+                    </span>
+
+                    <span class="theme-swatches"
+                          aria-hidden="true">
+                        <span style="@GetSwatchStyle(theme.PrimaryColor)"></span>
+                        <span style="@GetSwatchStyle(theme.BgColor)"></span>
+                        <span style="@GetSwatchStyle(theme.SurfaceColor)"></span>
+                        <span style="@GetSwatchStyle(theme.TextColor)"></span>
+                    </span>
+                </button>
+            }
+        </div>
+    </section>
+
+    <div class="settings-tools-grid">
+        <section class="panel settings-card">
+            <div class="settings-icon settings-window-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                    <path d="M3 8h18M7 6h.01M10 6h.01" />
+                </svg>
+            </div>
+            <h2>@T("WindowControls")</h2>
+            <p>@T("WindowControlsDescription")</p>
+
+            <div class="window-action-grid">
+                <button class="primary-button"
+                        type="button"
+                        disabled="@(_isWindowWorking || !WindowService.IsSupported)"
+                        @onclick="ToggleFullScreenAsync">
+                    @T("ToggleFullScreen")
+                </button>
+                <button class="secondary-button"
+                        type="button"
+                        disabled="@(_isWindowWorking || !WindowService.IsSupported)"
+                        @onclick="MaximizeWindowAsync">
+                    @T("MaximizeWindow")
+                </button>
+                <button class="secondary-button"
+                        type="button"
+                        disabled="@(_isWindowWorking || !WindowService.IsSupported)"
+                        @onclick="RestoreWindowAsync">
+                    @T("RestoreWindow")
+                </button>
+                <button class="secondary-button"
+                        type="button"
+                        disabled="@(_isWindowWorking || !WindowService.IsSupported)"
+                        @onclick="MinimizeWindowAsync">
+                    @T("MinimizeWindow")
+                </button>
+            </div>
+        </section>
+
+        <section class="panel settings-card">
+            <div class="settings-icon settings-print-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
+                    <path d="M7 14h10v7H7zM17 12h.01" />
+                </svg>
+            </div>
+            <h2>@T("PrintTestInvoice")</h2>
+            <p>@T("PrintTestDescription")</p>
+
+            <div class="field-group settings-path-field">
+                <label for="test-print-format">@T("PrintFormat")</label>
+                <select id="test-print-format"
+                        class="form-control-erp"
+                        @bind="_printPaperSize">
+                    <option value="@PrintPaperSize.Thermal58">@T("Thermal58")</option>
+                    <option value="@PrintPaperSize.Thermal80">@T("Thermal80")</option>
+                    <option value="@PrintPaperSize.A5">@T("PaperA5")</option>
+                    <option value="@PrintPaperSize.A4">@T("PaperA4")</option>
+                </select>
+            </div>
+
+            <button class="primary-button settings-action"
+                    type="button"
+                    disabled="@_isPrintWorking"
+                    @onclick="PrintTestInvoiceAsync">
+                @(_isPrintWorking
+                    ? T("Printing")
+                    : T("PrintTestInvoice"))
+            </button>
+        </section>
+    </div>
+
+    <div class="settings-grid">
+        <section class="panel settings-card">
+            <div class="settings-icon settings-export-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3v12M7 10l5 5 5-5" />
+                    <path d="M5 21h14" />
+                </svg>
+            </div>
+            <h2>@T("ExportBackup")</h2>
+            <p>@T("ExportBackupDescription")</p>
+
+            <div class="field-group settings-path-field">
+                <label for="backup-target-path">@T("TargetPath")</label>
+                <input id="backup-target-path"
+                       class="form-control-erp"
+                       @bind="_targetPath" />
+            </div>
+
+            <button class="primary-button settings-action"
+                    type="button"
+                    disabled="@_isBackupWorking"
+                    @onclick="ExportBackupAsync">
+                @(_isBackupWorking ? T("Working") : T("ExportBackup"))
+            </button>
+        </section>
+
+        <section class="panel settings-card danger-settings-card">
+            <div class="settings-icon settings-restore-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 21V9M7 14l5-5 5 5" />
+                    <path d="M5 3h14" />
+                </svg>
+            </div>
+            <h2>@T("ImportBackup")</h2>
+            <p>@T("ImportBackupDescription")</p>
+
+            <div class="restore-warning">
+                <strong>@T("Important")</strong>
+                <span>@T("RestoreWarning")</span>
+            </div>
+
+            <label class="checkbox-field restore-confirmation">
+                <input type="checkbox" @bind="_restoreConfirmed" />
+                <span>
+                    <strong>@T("RestoreConfirmation")</strong>
+                    <small>@T("RollbackCopyNote")</small>
+                </span>
+            </label>
+
+            <button class="danger-button settings-action"
+                    type="button"
+                    disabled="@(_isBackupWorking || !_restoreConfirmed)"
+                    @onclick="ImportBackupAsync">
+                @(_isBackupWorking
+                    ? T("Working")
+                    : T("ChooseBackupRestore"))
+            </button>
+        </section>
+    </div>
+
+    <section class="panel database-location-panel">
+        <div>
+            <p class="panel-title">@T("ActiveDatabaseLocation")</p>
+            <p class="panel-subtitle">@T("DatabaseLocationDescription")</p>
+        </div>
+        <code>@BackupService.DatabasePath</code>
+    </section>
+</div>
+
+@code {
+    private static readonly RegionType[] RegionOptions =
+    [
+        RegionType.Iran,
+        RegionType.Usa,
+        RegionType.Turkey,
+        RegionType.SaudiArabia
+    ];
+
+    private string _targetPath = string.Empty;
+    private string? _successMessage;
+    private string? _errorMessage;
+    private PrintPaperSize _printPaperSize =
+        PrintPaperSize.Thermal80;
+    private bool _isBackupWorking;
+    private bool _isRegionWorking;
+    private bool _isThemeWorking;
+    private bool _isWindowWorking;
+    private bool _isPrintWorking;
+    private bool _restoreConfirmed;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _targetPath = BackupService.GetDefaultBackupPath();
+    }
+
+    private async Task ChangeRegionAsync(RegionType region)
+    {
+        ClearMessages();
+        _isRegionWorking = true;
+
+        try
+        {
+            await RegionService.SetRegionAsync(region);
+            _successMessage = T("RegionUpdated");
+        }
+        catch (Exception exception)
+        {
+            _errorMessage =
+                $"{T("RegionChangeFailed")} {exception.Message}";
+        }
+        finally
+        {
+            _isRegionWorking = false;
+        }
+    }
+
+    private async Task ChangeThemeAsync(ThemeDefinition theme)
+    {
+        ClearMessages();
+        _isThemeWorking = true;
+
+        try
+        {
+            await ThemeService.ApplyThemeAsync(theme);
+            _successMessage = T("ThemeApplied");
+        }
+        catch (Exception exception)
+        {
+            _errorMessage =
+                $"{T("ThemeApplyFailed")} {exception.Message}";
+        }
+        finally
+        {
+            _isThemeWorking = false;
+        }
+    }
+
+    private static string GetThemeCardClass(bool isActive)
+    {
+        return isActive
+            ? "theme-card is-active"
+            : "theme-card";
+    }
+
+    private static string GetThemeTranslationKey(string themeId)
+    {
+        return themeId.ToLowerInvariant() switch
+        {
+            "light" => "ThemeLight",
+            "dark" => "ThemeDark",
+            "midnight" => "ThemeMidnight",
+            "emerald" => "ThemeEmerald",
+            "sunset" => "ThemeSunset",
+            _ => "ThemeLight"
+        };
+    }
+
+    private static string GetThemePreviewStyle(
+        ThemeDefinition theme)
+    {
+        return
+            $"--preview-primary:{theme.PrimaryColor};" +
+            $"--preview-bg:{theme.BgColor};" +
+            $"--preview-surface:{theme.SurfaceColor};" +
+            $"--preview-text:{theme.TextColor};";
+    }
+
+    private static string GetSwatchStyle(string color)
+    {
+        return $"background-color:{color};";
+    }
+
+    private static string GetRegionOptionClass(bool isActive)
+    {
+        return isActive
+            ? "region-option is-active"
+            : "region-option";
+    }
+
+    private static string GetRegionTranslationKey(
+        RegionType region)
+    {
+        return region switch
+        {
+            RegionType.Iran => "Iran",
+            RegionType.Usa => "Usa",
+            RegionType.Turkey => "Turkey",
+            RegionType.SaudiArabia => "SaudiArabia",
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(region),
+                region,
+                "Unsupported region.")
+        };
+    }
+
+    private static string GetRegionMonogram(RegionType region)
+    {
+        return region switch
+        {
+            RegionType.Iran => "IR",
+            RegionType.Usa => "US",
+            RegionType.Turkey => "TR",
+            RegionType.SaudiArabia => "SA",
+            _ => "--"
+        };
+    }
+
+    private static string GetRegionNativeName(RegionType region)
+    {
+        return region switch
+        {
+            RegionType.Iran => "ایران",
+            RegionType.Usa => "United States",
+            RegionType.Turkey => "Türkiye",
+            RegionType.SaudiArabia => "المملكة العربية السعودية",
+            _ => region.ToString()
+        };
+    }
+
+    private Task ToggleFullScreenAsync()
+    {
+        return RunWindowActionAsync(
+            WindowService.ToggleFullScreenAsync);
+    }
+
+    private Task MaximizeWindowAsync()
+    {
+        return RunWindowActionAsync(
+            WindowService.MaximizeAsync);
+    }
+
+    private Task MinimizeWindowAsync()
+    {
+        return RunWindowActionAsync(
+            WindowService.MinimizeAsync);
+    }
+
+    private Task RestoreWindowAsync()
+    {
+        return RunWindowActionAsync(
+            WindowService.RestoreAsync);
+    }
+
+    private async Task RunWindowActionAsync(Func<Task> action)
+    {
+        ClearMessages();
+        _isWindowWorking = true;
+
+        try
+        {
+            await action();
+            _successMessage = T("WindowActionCompleted");
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isWindowWorking = false;
+        }
+    }
+
+    private async Task PrintTestInvoiceAsync()
+    {
+        ClearMessages();
+        _isPrintWorking = true;
+
+        try
+        {
+            await PrintService.PrintTestInvoiceAsync(
+                _printPaperSize);
+            _successMessage = T("PrintDialogOpened");
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isPrintWorking = false;
+        }
+    }
+
+    private async Task ExportBackupAsync()
+    {
+        ClearMessages();
+        _isBackupWorking = true;
+
+        try
+        {
+            var exportedPath = await Task.Run(
+                () => BackupService.ExportBackup(_targetPath));
+
+            _targetPath = exportedPath;
+            _successMessage = string.Format(
+                T("BackupExported"),
+                exportedPath);
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isBackupWorking = false;
+        }
+    }
+
+    private async Task ImportBackupAsync()
+    {
+        ClearMessages();
+        _isBackupWorking = true;
+        string? temporaryPath = null;
+
+        try
+        {
+            var pickedFile =
+                await Microsoft.Maui.Storage.FilePicker.Default.PickAsync(
+                    new Microsoft.Maui.Storage.PickOptions
+                    {
+                        PickerTitle = T("SelectBackupFile")
+                    });
+
+            if (pickedFile is null)
+            {
+                return;
+            }
+
+            temporaryPath = Path.Combine(
+                FileSystem.CacheDirectory,
+                $"restore-{Guid.NewGuid():N}.db3");
+
+            await using (var sourceStream =
+                await pickedFile.OpenReadAsync())
+            await using (var targetStream =
+                File.Create(temporaryPath))
+            {
+                await sourceStream.CopyToAsync(targetStream);
+            }
+
+            await Task.Run(
+                () => BackupService.RestoreBackup(temporaryPath));
+
+            _successMessage = T("BackupRestored");
+            _restoreConfirmed = false;
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            if (!string.IsNullOrWhiteSpace(temporaryPath) &&
+                File.Exists(temporaryPath))
+            {
+                try
+                {
+                    File.Delete(temporaryPath);
+                }
+                catch
+                {
+                }
+            }
+
+            _isBackupWorking = false;
+        }
+    }
+
+    private void ClearMessages()
+    {
+        _successMessage = null;
+        _errorMessage = null;
+    }
+}
