@@ -53,6 +53,22 @@ public sealed class LanguageService
 
     public string T(string key)
     {
+        if (VisualTranslationCatalog.TryGet(
+                key,
+                CurrentLanguage,
+                out var visualTranslation))
+        {
+            return visualTranslation;
+        }
+
+        if (SecurityTranslationCatalog.TryGet(
+                key,
+                CurrentLanguage,
+                out var securityTranslation))
+        {
+            return securityTranslation;
+        }
+
         if (EnterpriseTranslationCatalog.TryGet(
                 key,
                 CurrentLanguage,
@@ -133,9 +149,11 @@ public sealed class LanguageService
 
     public string FormatDate(DateTime value, string format = "yyyy/MM/dd")
     {
+        var dateFormat = GetDateFormat(format);
         var dateText = value.ToLocalizedDate(
             CurrentLanguage,
-            _regionService.CalendarType);
+            _regionService.CalendarType,
+            dateFormat);
 
         if (!format.Contains('H') &&
             !format.Contains('h') &&
@@ -157,9 +175,68 @@ public sealed class LanguageService
         return $"{dateText} {timeText}";
     }
 
+    public string FormatDateInput(DateTime value)
+    {
+        if (CurrentLanguage == Persian ||
+            string.Equals(
+                _regionService.CalendarType,
+                "Jalali",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return value.ToLocalizedDate(
+                CurrentLanguage,
+                _regionService.CalendarType,
+                "yyyy/MM/dd");
+        }
+
+        return value.ToString(
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture);
+    }
+
+    public bool TryParseDateInput(
+        string? input,
+        out DateTime value)
+    {
+        return LocalizationExtensions.TryParseLocalizedDate(
+            input,
+            CurrentLanguage,
+            _regionService.CalendarType,
+            out value);
+    }
+
     private void HandleRegionChanged()
     {
         OnLanguageChanged?.Invoke();
+    }
+
+    private static string GetDateFormat(string format)
+    {
+        if (format.StartsWith(
+                "MM/dd",
+                StringComparison.Ordinal))
+        {
+            return "MM/dd";
+        }
+
+        if (format.StartsWith(
+                "dd/MM",
+                StringComparison.Ordinal))
+        {
+            return "dd/MM";
+        }
+
+        if (format.StartsWith(
+                "yyyy/MM",
+                StringComparison.Ordinal) &&
+            !format.StartsWith(
+                "yyyy/MM/dd",
+                StringComparison.Ordinal))
+        {
+            return "yyyy/MM";
+        }
+
+        return "yyyy/MM/dd";
     }
 
     private static string NormalizeLanguage(string? language)

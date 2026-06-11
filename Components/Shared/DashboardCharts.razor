@@ -1,0 +1,87 @@
+@inherits LocalizedComponentBase
+
+<section class="dashboard-charts space-y-4"
+         aria-label="@T("DashboardTrends")">
+    @if (IsLoading)
+    {
+        <div class="chart-grid">
+            <div class="panel chart-skeleton chart-primary">
+                <SkeletonTable Rows="4"
+                               Columns="5"
+                               ShowHeader="false"
+                               AriaLabel="@T("LoadingFinancialData")" />
+            </div>
+            <div class="panel chart-skeleton">
+                <SkeletonTable Rows="4"
+                               Columns="3"
+                               ShowHeader="false"
+                               AriaLabel="@T("LoadingFinancialData")" />
+            </div>
+            <div class="panel chart-skeleton">
+                <SkeletonTable Rows="4"
+                               Columns="3"
+                               ShowHeader="false"
+                               AriaLabel="@T("LoadingFinancialData")" />
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="chart-grid">
+            <div class="chart-primary">
+                <InteractiveAreaChart
+                    Points="@RevenuePoints"
+                    Title="@T("RevenueTrend")"
+                    Subtitle="@T("RevenueTrendSubtitle")"
+                    AriaLabel="@T("RevenueTrend")"
+                    EmptyTitle="@T("NoInvoicesToday")"
+                    EmptyMessage="@T("StartFirstSale")" />
+            </div>
+
+            <InteractiveAreaChart
+                Points="@PaymentPoints"
+                Title="@T("PaymentMixChart")"
+                Subtitle="@T("PaymentMixChartSubtitle")"
+                AriaLabel="@T("PaymentMixChart")"
+                EmptyTitle="@T("NoChartData")"
+                EmptyMessage="@T("NoChartDataHint")" />
+
+            <InteractiveAreaChart
+                Points="@StockPoints"
+                Title="@T("StockDistributionChart")"
+                Subtitle="@T("StockDistributionSubtitle")"
+                AriaLabel="@T("StockDistributionChart")"
+                EmptyTitle="@T("NoChartData")"
+                EmptyMessage="@T("NoChartDataHint")"
+                IsCurrency="false"
+                NumberFormat="N2" />
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<DailyFinancialTrendPoint> FinancialTrend { get; set; }
+        = [];
+
+    [Parameter]
+    public IReadOnlyList<ChartPoint> PaymentPoints { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<ChartPoint> StockPoints { get; set; } = [];
+
+    [Parameter]
+    public bool IsLoading { get; set; }
+
+    private IReadOnlyList<ChartPoint> RevenuePoints =>
+        FinancialTrend
+            .OrderBy(point => point.Date)
+            .Select(point => new ChartPoint(
+                point.Date.ToString(
+                    "yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture),
+                DateText(point.Date),
+                point.Revenue,
+                point.Date))
+            .ToList();
+}

@@ -11,7 +11,8 @@ namespace AdvancedAccounting.Modules.Inventory.Repositories;
 public sealed class SqliteWarehouseRepository(
     IDbContextFactory<AppDbContext> dbContextFactory,
     IAuditLogRepository auditLogRepository,
-    INotificationService notificationService)
+    INotificationService notificationService,
+    IAuthenticationService authenticationService)
     : IWarehouseRepository
 {
     public async Task<IEnumerable<Warehouse>> GetAllAsync()
@@ -74,6 +75,7 @@ public sealed class SqliteWarehouseRepository(
         Guid toWarehouseId,
         double quantity)
     {
+        authenticationService.RequireManager();
         ValidateTransfer(
             productId,
             fromWarehouseId,

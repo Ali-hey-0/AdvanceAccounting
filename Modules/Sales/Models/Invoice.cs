@@ -1,5 +1,6 @@
 using AdvancedAccounting.Shared.Domain;
 using AdvancedAccounting.Modules.CRM.Models;
+using AdvancedAccounting.Modules.Core.Models;
 
 namespace AdvancedAccounting.Modules.Sales.Models;
 
@@ -14,6 +15,8 @@ public sealed class Invoice : SyncEntity
     public Guid? CustomerClubCardId { get; set; }
 
     public Guid FiscalYearId { get; set; }
+
+    public Guid? CreatedByUserId { get; set; }
 
     public Guid WarehouseId { get; set; }
 
@@ -49,6 +52,8 @@ public sealed class Invoice : SyncEntity
         GeneralLedgerEntries { get; set; } = [];
 
     public CustomerClubCard? CustomerClubCard { get; set; }
+
+    public AppUser? CreatedByUser { get; set; }
 
     public AdvancedAccounting.Modules.Financial.Models.FiscalYear FiscalYear
     {

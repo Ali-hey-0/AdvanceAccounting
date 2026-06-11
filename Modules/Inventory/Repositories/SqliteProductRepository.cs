@@ -11,7 +11,8 @@ namespace AdvancedAccounting.Modules.Inventory.Repositories;
 public sealed class SqliteProductRepository(
     IDbContextFactory<AppDbContext> dbContextFactory,
     IAuditLogRepository auditLogRepository,
-    INotificationService notificationService)
+    INotificationService notificationService,
+    IAuthenticationService authenticationService)
     : IProductRepository
 {
     public async Task<Product?> GetByIdAsync(Guid id)
@@ -44,6 +45,7 @@ public sealed class SqliteProductRepository(
 
     public async Task AddAsync(Product product)
     {
+        authenticationService.RequireManager();
         Validate(product);
         PrepareNewProductGraph(product);
 
@@ -93,6 +95,7 @@ public sealed class SqliteProductRepository(
 
     public async Task UpdateAsync(Product product)
     {
+        var manager = authenticationService.RequireManager();
         Validate(product);
 
         await using var dbContext =
@@ -114,7 +117,10 @@ public sealed class SqliteProductRepository(
         entry.Property(item => item.UpdatedAt).OriginalValue =
             product.UpdatedAt;
 
-        MapEditableValues(product, persistedProduct);
+        MapEditableValues(
+            product,
+            persistedProduct,
+            manager.Role);
         SynchronizeBarcodes(
             dbContext,
             product,
@@ -136,6 +142,8 @@ public sealed class SqliteProductRepository(
 
     public async Task DeleteAsync(Guid id)
     {
+        authenticationService.RequireManager();
+
         await using var dbContext =
             await dbContextFactory.CreateDbContextAsync();
 
@@ -285,6 +293,20 @@ public sealed class SqliteProductRepository(
                 nameof(Product.Unit));
         }
 
+        if (product.Category?.Length > 100)
+        {
+            throw new ArgumentException(
+                "Product category cannot exceed 100 characters.",
+                nameof(Product.Category));
+        }
+
+        if (product.ImagePath?.Length > 300)
+        {
+            throw new ArgumentException(
+                "Product image path cannot exceed 300 characters.",
+                nameof(Product.ImagePath));
+        }
+
         if (product.PurchasePrice < 0)
         {
             throw new ArgumentOutOfRangeException(
@@ -379,17 +401,24 @@ public sealed class SqliteProductRepository(
 
     private static void MapEditableValues(
         Product source,
-        Product target)
+        Product target,
+        UserRole actorRole)
     {
         target.Name = source.Name.Trim();
         target.Sku = source.Sku.Trim();
         target.Description = string.IsNullOrWhiteSpace(source.Description)
             ? null
             : source.Description.Trim();
-        target.PurchasePrice = source.PurchasePrice;
-        target.RetailPrice = source.RetailPrice;
-        target.WholesalePrice = source.WholesalePrice;
-        target.PartnerPrice = source.PartnerPrice;
+        target.Category = string.IsNullOrWhiteSpace(source.Category)
+            ? string.Empty
+            : source.Category.Trim();
+        target.ImagePath = NormalizeImagePath(source.ImagePath);
+        target.UpdatePrice(
+            source.PurchasePrice,
+            source.RetailPrice,
+            source.WholesalePrice,
+            source.PartnerPrice,
+            actorRole);
         target.Unit = source.Unit.Trim();
         target.IsActive = source.IsActive;
     }
@@ -401,6 +430,10 @@ public sealed class SqliteProductRepository(
         product.Description = string.IsNullOrWhiteSpace(product.Description)
             ? null
             : product.Description.Trim();
+        product.Category = string.IsNullOrWhiteSpace(product.Category)
+            ? string.Empty
+            : product.Category.Trim();
+        product.ImagePath = NormalizeImagePath(product.ImagePath);
         product.Unit = product.Unit.Trim();
         product.Barcodes = product.Barcodes
             .Where(barcode =>
@@ -427,6 +460,8 @@ public sealed class SqliteProductRepository(
             product.Name,
             product.Sku,
             product.Description,
+            product.Category,
+            product.ImagePath,
             product.PurchasePrice,
             product.RetailPrice,
             product.WholesalePrice,
@@ -448,6 +483,47 @@ public sealed class SqliteProductRepository(
             product.IsDeleted,
             product.UpdatedAt
         };
+    }
+
+    private static string? NormalizeImagePath(string? imagePath)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath))
+        {
+            return null;
+        }
+
+        var normalized = imagePath
+            .Trim()
+            .Replace('\\', '/');
+
+        if (normalized.Contains(
+                "..",
+                StringComparison.Ordinal) ||
+            Uri.TryCreate(
+                normalized,
+                UriKind.Absolute,
+                out _))
+        {
+            throw new ArgumentException(
+                "Product image path must reference a local application asset.",
+                nameof(imagePath));
+        }
+
+        if (!normalized.StartsWith('/'))
+        {
+            normalized = $"/{normalized.TrimStart('/')}";
+        }
+
+        if (!normalized.StartsWith(
+                "/images/",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException(
+                "Product image path must be located under /images/.",
+                nameof(imagePath));
+        }
+
+        return normalized;
     }
 
     private static void SynchronizeBarcodes(

@@ -5,6 +5,8 @@
 @using AdvancedAccounting.Modules.Financial.Services
 @using AdvancedAccounting.Modules.Reports.Models
 @inject IFinancialAnalyticsService FinancialAnalyticsService
+@inject IAuthenticationService AuthenticationService
+@inject UiStateCache UiStateCache
 
 <PageTitle>@T("SalesProfitReports")</PageTitle>
 
@@ -21,22 +23,18 @@
         <div class="report-filter-grid">
             <div class="field-group">
                 <label for="report-start-date">@T("StartDate")</label>
-                <input id="report-start-date"
-                       class="form-control-erp"
-                       type="date"
-                       @bind="_startDate"
-                       @bind:format="yyyy-MM-dd" />
-                <small class="field-help">@DateText(_startDate)</small>
+                <LocalizedDateInput
+                    Id="report-start-date"
+                    Value="_startDate"
+                    ValueChanged="HandleStartDateChanged" />
             </div>
 
             <div class="field-group">
                 <label for="report-end-date">@T("EndDate")</label>
-                <input id="report-end-date"
-                       class="form-control-erp"
-                       type="date"
-                       @bind="_endDate"
-                       @bind:format="yyyy-MM-dd" />
-                <small class="field-help">@DateText(_endDate)</small>
+                <LocalizedDateInput
+                    Id="report-end-date"
+                    Value="_endDate"
+                    ValueChanged="HandleEndDateChanged" />
             </div>
 
             <div class="field-group">
@@ -168,14 +166,50 @@
         }
         else if (_invoices.Count == 0)
         {
-            <div class="empty-state report-empty-state">
-                <div class="empty-icon">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M4 19V9M10 19V5M16 19v-7M22 19V3" />
+            <div class="report-empty-dashboard">
+                <div class="empty-state report-empty-state illustrated-empty">
+                    <svg class="empty-state-illustration"
+                         viewBox="0 0 160 112"
+                         role="img"
+                         aria-label="@T("NoInvoicesRange")">
+                        <rect x="16"
+                              y="14"
+                              width="128"
+                              height="84"
+                              rx="18"
+                              fill="var(--app-primary-soft)" />
+                        <path d="M36 78V59M62 78V45M88 78V66M114 78V35M32 83h96"
+                              fill="none"
+                              stroke="var(--app-primary)"
+                              stroke-width="6"
+                              stroke-linecap="round" />
+                        <circle cx="114"
+                                cy="35"
+                                r="7"
+                                fill="var(--app-surface)"
+                                stroke="var(--app-primary)"
+                                stroke-width="4" />
                     </svg>
+                    <div>
+                        <p class="empty-title">@T("NoInvoicesRange")</p>
+                        <p class="empty-copy">@T("SelectOtherPeriod")</p>
+                    </div>
                 </div>
-                <p class="empty-title">@T("NoInvoicesRange")</p>
-                <p class="empty-copy">@T("SelectOtherPeriod")</p>
+
+                <dl class="report-empty-summary">
+                    <div>
+                        <dt>@T("TotalRevenue")</dt>
+                        <dd>@Money(0m)</dd>
+                    </div>
+                    <div>
+                        <dt>@T("NetProfit")</dt>
+                        <dd>@Money(0m)</dd>
+                    </div>
+                    <div>
+                        <dt>@T("InvoicesIssued")</dt>
+                        <dd>@Number(0)</dd>
+                    </div>
+                </dl>
             </div>
         }
         else
@@ -257,6 +291,13 @@
             </div>
         }
     </section>
+
+    @if (AuthenticationService.IsManager)
+    {
+        <AttendanceOverview
+            StartDate="_startDate.Date"
+            EndDate="_endDate.Date.AddDays(1)" />
+    }
 </div>
 
 @code {
@@ -284,7 +325,7 @@
         await LoadReportAsync();
     }
 
-    private async Task LoadReportAsync()
+    private async Task LoadReportAsync(bool forceRefresh = false)
     {
         _errorMessage = null;
 
@@ -300,42 +341,19 @@
         {
             var start = _startDate.Date;
             var endExclusive = _endDate.Date.AddDays(1);
+            var cacheKey = FormattableString.Invariant(
+                $"reports:{start:yyyyMMdd}:{endExclusive:yyyyMMdd}:{_costingStrategy}:{_pageIndex}:{_searchQuery.Trim().ToUpperInvariant()}");
+            var snapshot = await UiStateCache.GetOrCreateAsync(
+                cacheKey,
+                () => FetchReportSnapshotAsync(start, endExclusive),
+                TimeSpan.FromSeconds(45),
+                forceRefresh);
 
-            var revenueTask =
-                FinancialRepository.GetTotalSalesAsync(
-                    start,
-                    endExclusive);
-            var discountTask =
-                FinancialRepository.GetTotalDiscountsAsync(
-                    start,
-                    endExclusive);
-            var analyticsTask =
-                FinancialAnalyticsService.GetProfitLossAsync(
-                    start,
-                    endExclusive,
-                    _costingStrategy);
-            var invoicesTask =
-                InvoiceRepository.GetPagedAsync(
-                    new ReportFilterParams
-                    {
-                        FromDate = start,
-                        ToDate = endExclusive,
-                        SearchQuery = _searchQuery
-                    },
-                    _pageIndex,
-                    PageSize);
-
-            await Task.WhenAll(
-                revenueTask,
-                discountTask,
-                analyticsTask,
-                invoicesTask);
-
-            _totalRevenue = await revenueTask;
-            _profitLoss = await analyticsTask;
+            _totalRevenue = snapshot.TotalRevenue;
+            _profitLoss = snapshot.ProfitLoss;
             _netProfit = _profitLoss.NetProfit;
-            _totalDiscounts = await discountTask;
-            var page = await invoicesTask;
+            _totalDiscounts = snapshot.TotalDiscounts;
+            var page = snapshot.Invoices;
             _invoices = page.Items.ToList();
             _activeInvoiceCount = page.TotalCount;
             _totalPages = page.TotalPages;
@@ -360,7 +378,58 @@
     private async Task ApplyFiltersAsync()
     {
         _pageIndex = 1;
-        await LoadReportAsync();
+        await LoadReportAsync(forceRefresh: true);
+    }
+
+    private void HandleStartDateChanged(DateTime value)
+    {
+        _startDate = value;
+    }
+
+    private void HandleEndDateChanged(DateTime value)
+    {
+        _endDate = value;
+    }
+
+    private async Task<ReportSnapshot> FetchReportSnapshotAsync(
+        DateTime start,
+        DateTime endExclusive)
+    {
+        var revenueTask =
+            FinancialRepository.GetTotalSalesAsync(
+                start,
+                endExclusive);
+        var discountTask =
+            FinancialRepository.GetTotalDiscountsAsync(
+                start,
+                endExclusive);
+        var analyticsTask =
+            FinancialAnalyticsService.GetProfitLossAsync(
+                start,
+                endExclusive,
+                _costingStrategy);
+        var invoicesTask =
+            InvoiceRepository.GetPagedAsync(
+                new ReportFilterParams
+                {
+                    FromDate = start,
+                    ToDate = endExclusive,
+                    SearchQuery = _searchQuery
+                },
+                _pageIndex,
+                PageSize);
+
+        await Task.WhenAll(
+            revenueTask,
+            discountTask,
+            analyticsTask,
+            invoicesTask);
+
+        return new ReportSnapshot(
+            await revenueTask,
+            await discountTask,
+            await analyticsTask,
+            await invoicesTask);
     }
 
     private async Task PreviousPageAsync()
@@ -445,4 +514,10 @@
         return invoice.TaxAmount +
             invoice.Items.Sum(item => item.LineTax);
     }
+
+    private sealed record ReportSnapshot(
+        decimal TotalRevenue,
+        decimal TotalDiscounts,
+        ProfitLossResult ProfitLoss,
+        PagedResult<Invoice> Invoices);
 }

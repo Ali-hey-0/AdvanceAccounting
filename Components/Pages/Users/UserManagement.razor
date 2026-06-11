@@ -1,0 +1,542 @@
+@page "/users"
+@inherits LocalizedComponentBase
+@inject IAuthenticationService AuthenticationService
+@inject IUserService UserService
+@inject ISalesAnalyticsService SalesAnalyticsService
+
+<PageTitle>@T("UserManagement")</PageTitle>
+
+<div class="page-stack">
+    @if (!AuthenticationService.IsManager)
+    {
+        <section class="panel access-denied-panel">
+            <div class="empty-state">
+                <div class="empty-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="4" y="10" width="16" height="10" rx="2" />
+                        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                    </svg>
+                </div>
+                <p class="empty-title">@T("ManagerOnly")</p>
+                <p class="empty-copy">@T("AccessDenied")</p>
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="page-heading">
+            <div>
+                <p class="eyebrow">@T("StaffSecurity")</p>
+                <h1 class="page-title">@T("UserManagement")</h1>
+                <p class="page-subtitle">
+                    @T("UserManagementSubtitle")
+                </p>
+            </div>
+
+            <button class="primary-button"
+                    type="button"
+                    @onclick="OpenCreateModal">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M19 8v6M16 11h6" />
+                </svg>
+                @T("AddSalesperson")
+            </button>
+        </section>
+
+        @if (!string.IsNullOrWhiteSpace(_successMessage))
+        {
+            <div class="alert alert-success" role="status">
+                <span>@_successMessage</span>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        {
+            <div class="alert alert-error" role="alert">
+                <span>@_errorMessage</span>
+            </div>
+        }
+
+        <section class="panel report-filter-panel">
+            <div class="report-filter-grid staff-filter-grid">
+                <div class="field-group">
+                    <label for="staff-start-date">@T("StartDate")</label>
+                    <LocalizedDateInput
+                        Id="staff-start-date"
+                        Value="_startDate"
+                        ValueChanged="HandleStartDateChanged" />
+                </div>
+
+                <div class="field-group">
+                    <label for="staff-end-date">@T("EndDate")</label>
+                    <LocalizedDateInput
+                        Id="staff-end-date"
+                        Value="_endDate"
+                        ValueChanged="HandleEndDateChanged" />
+                </div>
+
+                <button class="primary-button report-filter-button"
+                        type="button"
+                        disabled="@_isLoading"
+                        @onclick="LoadStaffAsync">
+                    @(_isLoading
+                        ? T("Loading")
+                        : T("ApplyDateRange"))
+                </button>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-heading">
+                <div>
+                    <p class="panel-title">@T("ActiveStaff")</p>
+                    <p class="panel-subtitle">
+                        @T("UserManagementSubtitle")
+                    </p>
+                </div>
+                <span class="count-badge">@Number(_users.Count)</span>
+            </div>
+
+            @if (_isLoading)
+            {
+                <div class="loading-state">
+                    <span class="spinner"></span>
+                    <p>@T("LoadingStaff")</p>
+                </div>
+            }
+            else if (_users.Count == 0)
+            {
+                <div class="empty-state report-empty-state">
+                    <p class="empty-title">@T("NoAttendanceRecords")</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-shell">
+                    <table class="data-table staff-table">
+                        <thead>
+                            <tr>
+                                <th>@T("FullName")</th>
+                                <th>@T("Username")</th>
+                                <th>@T("Status")</th>
+                                <th>@T("TotalSales")</th>
+                                <th>@T("AttendanceOverview")</th>
+                                <th>@T("Actions")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var user in _users)
+                            {
+                                <tr @key="user.Id">
+                                    <td><strong>@user.FullName</strong></td>
+                                    <td>
+                                        <span class="code-badge">
+                                            @user.Username
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="@(user.IsActive
+                                            ? "status-badge status-active"
+                                            : "status-badge status-inactive")">
+                                            @(user.IsActive
+                                                ? T("Active")
+                                                : T("AccountInactive"))
+                                        </span>
+                                    </td>
+                                    <td>
+                                        @Money(GetSalesTotal(user.Id))
+                                    </td>
+                                    <td>
+                                        <button class="text-button"
+                                                type="button"
+                                                @onclick="() => SelectUserAsync(user)">
+                                            @T("AttendanceOverview")
+                                        </button>
+                                    </td>
+                                    <td>
+                                        <button class="table-action danger-action"
+                                                type="button"
+                                                disabled="@(!user.IsActive || _isTerminating)"
+                                                @onclick="() => TerminateAsync(user)">
+                                            @T("Terminate")
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="panel">
+            <div class="panel-heading">
+                <div>
+                    <p class="panel-title">@T("AttendanceOverview")</p>
+                    <p class="panel-subtitle">
+                        @(_selectedUser?.FullName ??
+                            T("SelectStaffMember"))
+                    </p>
+                </div>
+            </div>
+
+            @if (_selectedUser is null)
+            {
+                <div class="empty-state report-empty-state">
+                    <p class="empty-copy">@T("SelectStaffMember")</p>
+                </div>
+            }
+            else if (_attendanceRows.Count == 0)
+            {
+                <div class="empty-state report-empty-state">
+                    <p class="empty-title">
+                        @T("NoAttendanceRecords")
+                    </p>
+                </div>
+            }
+            else
+            {
+                <div class="table-shell attendance-table-shell">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>@T("Date")</th>
+                                <th>@T("LoginTime")</th>
+                                <th>@T("LogoutTime")</th>
+                                <th>@T("WorkingHours")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var log in _attendanceRows)
+                            {
+                                <tr @key="log.Id">
+                                    <td>
+                                        @DateText(
+                                            log.LoginTime.ToLocalTime())
+                                    </td>
+                                    <td>
+                                        @DateText(
+                                            log.LoginTime.ToLocalTime(),
+                                            "yyyy/MM/dd HH:mm")
+                                    </td>
+                                    <td>
+                                        @(log.LogoutTime.HasValue
+                                            ? DateText(
+                                                log.LogoutTime.Value
+                                                    .ToLocalTime(),
+                                                "yyyy/MM/dd HH:mm")
+                                            : T("OpenSession"))
+                                    </td>
+                                    <td>
+                                        @Number(
+                                            GetWorkingHours(log),
+                                            "N2")
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</div>
+
+@if (_isCreateModalOpen)
+{
+    <div class="modal-backdrop" @onclick="CloseCreateModal">
+        <section class="modal-panel"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="create-salesperson-title"
+                 @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <div>
+                    <p class="eyebrow">@T("StaffSecurity")</p>
+                    <h2 id="create-salesperson-title"
+                        class="modal-title">
+                        @T("AddSalesperson")
+                    </h2>
+                </div>
+                <button class="icon-button"
+                        type="button"
+                        aria-label="@T("Close")"
+                        @onclick="CloseCreateModal">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M6 6l12 12M18 6 6 18" />
+                    </svg>
+                </button>
+            </div>
+
+            <EditForm Model="_form" OnValidSubmit="CreateSalespersonAsync">
+                <DataAnnotationsValidator />
+
+                <div class="form-grid">
+                    <div class="field-group field-span-2">
+                        <label for="staff-full-name">@T("FullName")</label>
+                        <InputText id="staff-full-name"
+                                   class="form-control-erp"
+                                   autocomplete="name"
+                                   @bind-Value="_form.FullName" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="staff-username">@T("Username")</label>
+                        <InputText id="staff-username"
+                                   class="form-control-erp"
+                                   autocomplete="username"
+                                   @bind-Value="_form.Username" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="staff-password">@T("Password")</label>
+                        <InputText id="staff-password"
+                                   class="form-control-erp"
+                                   type="password"
+                                   autocomplete="new-password"
+                                   @bind-Value="_form.Password" />
+                        <small class="field-help">
+                            @T("PasswordPolicy")
+                        </small>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_modalErrorMessage))
+                {
+                    <div class="alert alert-error modal-alert" role="alert">
+                        <span>@_modalErrorMessage</span>
+                    </div>
+                }
+
+                <div class="modal-actions">
+                    <button class="secondary-button"
+                            type="button"
+                            disabled="@_isSaving"
+                            @onclick="CloseCreateModal">
+                        @T("Cancel")
+                    </button>
+                    <button class="primary-button"
+                            type="submit"
+                            disabled="@_isSaving">
+                        @(_isSaving
+                            ? T("Saving")
+                            : T("AddSalesperson"))
+                    </button>
+                </div>
+            </EditForm>
+        </section>
+    </div>
+}
+
+@code {
+    private readonly List<AppUser> _users = [];
+    private readonly List<AttendanceLog> _attendanceRows = [];
+    private readonly Dictionary<Guid, decimal> _salesTotals = [];
+    private DateTime _startDate =
+        new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime _endDate = DateTime.Today;
+    private SalespersonForm _form = new();
+    private AppUser? _selectedUser;
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private bool _isTerminating;
+    private bool _isCreateModalOpen;
+    private string? _successMessage;
+    private string? _errorMessage;
+    private string? _modalErrorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        if (AuthenticationService.IsManager)
+        {
+            await LoadStaffAsync();
+        }
+        else
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task LoadStaffAsync()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+
+        try
+        {
+            if (_endDate.Date < _startDate.Date)
+            {
+                throw new InvalidOperationException(
+                    T("EndDateValidation"));
+            }
+
+            var users = await UserService.GetSalespersonsAsync();
+            _users.Clear();
+            _users.AddRange(users);
+            _salesTotals.Clear();
+
+            var from = _startDate.Date;
+            var to = _endDate.Date.AddDays(1);
+            var salesTasks = users.Select(async user => new
+            {
+                user.Id,
+                Total = await SalesAnalyticsService
+                    .GetSalespersonTotalSalesAsync(
+                        user.Id,
+                        from,
+                        to)
+            });
+            var totals = await Task.WhenAll(salesTasks);
+
+            foreach (var total in totals)
+            {
+                _salesTotals[total.Id] = total.Total;
+            }
+
+            if (_selectedUser is not null)
+            {
+                _selectedUser = _users.FirstOrDefault(user =>
+                    user.Id == _selectedUser.Id);
+
+                if (_selectedUser is not null)
+                {
+                    await LoadAttendanceAsync(_selectedUser);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void HandleStartDateChanged(DateTime value)
+    {
+        _startDate = value;
+    }
+
+    private void HandleEndDateChanged(DateTime value)
+    {
+        _endDate = value;
+    }
+
+    private void OpenCreateModal()
+    {
+        _form = new SalespersonForm();
+        _modalErrorMessage = null;
+        _isCreateModalOpen = true;
+    }
+
+    private void CloseCreateModal()
+    {
+        if (!_isSaving)
+        {
+            _isCreateModalOpen = false;
+            _modalErrorMessage = null;
+        }
+    }
+
+    private async Task CreateSalespersonAsync()
+    {
+        _isSaving = true;
+        _modalErrorMessage = null;
+
+        try
+        {
+            var created = await UserService.CreateSalespersonAsync(
+                new AppUser
+                {
+                    Username = _form.Username,
+                    FullName = _form.FullName
+                },
+                _form.Password);
+
+            if (!created)
+            {
+                _modalErrorMessage = T("UsernameExists");
+                return;
+            }
+
+            _isCreateModalOpen = false;
+            _successMessage = T("SalespersonCreated");
+            await LoadStaffAsync();
+        }
+        catch (Exception exception)
+        {
+            _modalErrorMessage = exception.Message;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private async Task TerminateAsync(AppUser user)
+    {
+        _isTerminating = true;
+        _errorMessage = null;
+
+        try
+        {
+            await UserService.TerminateSalespersonAsync(user.Id);
+            _successMessage = T("AccountTerminated");
+            await LoadStaffAsync();
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isTerminating = false;
+        }
+    }
+
+    private async Task SelectUserAsync(AppUser user)
+    {
+        _selectedUser = user;
+        await LoadAttendanceAsync(user);
+    }
+
+    private async Task LoadAttendanceAsync(AppUser user)
+    {
+        _attendanceRows.Clear();
+        _attendanceRows.AddRange(
+            await SalesAnalyticsService
+                .GetUserAttendanceHistoryAsync(
+                    user.Id,
+                    _startDate.Date,
+                    _endDate.Date.AddDays(1)));
+    }
+
+    private decimal GetSalesTotal(Guid userId)
+    {
+        return _salesTotals.GetValueOrDefault(userId);
+    }
+
+    private static double GetWorkingHours(AttendanceLog log)
+    {
+        return log.LogoutTime.HasValue
+            ? log.TotalWorkingHours
+            : Math.Max(
+                0d,
+                (DateTime.UtcNow - log.LoginTime).TotalHours);
+    }
+
+    private sealed class SalespersonForm
+    {
+        public string Username { get; set; } = string.Empty;
+
+        public string FullName { get; set; } = string.Empty;
+
+        public string Password { get; set; } = string.Empty;
+    }
+}

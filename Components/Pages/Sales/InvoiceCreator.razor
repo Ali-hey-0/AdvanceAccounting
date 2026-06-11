@@ -4,6 +4,7 @@
 @inject IWarehouseRepository WarehouseRepository
 @inject IInvoiceRepository InvoiceRepository
 @inject IPrintService PrintService
+@inject UiStateCache UiStateCache
 
 <PageTitle>@T("CreateSalesInvoice")</PageTitle>
 
@@ -112,8 +113,17 @@
                                     <button class="product-result"
                                             type="button"
                                             @onclick="() => AddProduct(product)">
-                                        <span class="product-avatar">
-                                            @GetInitial(product.Name)
+                                        <span class="product-avatar product-avatar-media">
+                                            @if (!string.IsNullOrWhiteSpace(product.ImagePath))
+                                            {
+                                                <img src="@product.ImagePath"
+                                                     alt=""
+                                                     loading="lazy" />
+                                            }
+                                            else
+                                            {
+                                                @GetInitial(product.Name)
+                                            }
                                         </span>
                                         <span class="product-result-copy">
                                             <strong>@product.Name</strong>
@@ -185,8 +195,17 @@
                                     <tr @key="line.Product.Id">
                                         <td>
                                             <div class="product-cell">
-                                                <span class="product-avatar">
-                                                    @GetInitial(line.Product.Name)
+                                                <span class="product-avatar product-avatar-media">
+                                                    @if (!string.IsNullOrWhiteSpace(line.Product.ImagePath))
+                                                    {
+                                                        <img src="@line.Product.ImagePath"
+                                                             alt=""
+                                                             loading="lazy" />
+                                                    }
+                                                    else
+                                                    {
+                                                        @GetInitial(line.Product.Name)
+                                                    }
                                                 </span>
                                                 <div>
                                                     <strong>@line.Product.Name</strong>
@@ -202,6 +221,8 @@
                                         <td>
                                             <input class="table-number-input"
                                                    type="number"
+                                                   inputmode="decimal"
+                                                   pattern="[0-9]*([.][0-9]*)?"
                                                    min="0.0001"
                                                    max="@FormatInput(line.AvailableStock)"
                                                    step="0.01"
@@ -211,6 +232,8 @@
                                         <td>
                                             <input class="table-number-input price-input"
                                                    type="number"
+                                                   inputmode="decimal"
+                                                   pattern="[0-9]*([.][0-9]*)?"
                                                    min="0"
                                                    step="0.01"
                                                    value="@FormatInput(line.UnitPrice)"
@@ -219,6 +242,8 @@
                                         <td>
                                             <input class="table-number-input price-input"
                                                    type="number"
+                                                   inputmode="decimal"
+                                                   pattern="[0-9]*([.][0-9]*)?"
                                                    min="0"
                                                    step="0.01"
                                                    value="@FormatInput(line.LineDiscount)"
@@ -227,6 +252,8 @@
                                         <td>
                                             <input class="table-number-input price-input"
                                                    type="number"
+                                                   inputmode="decimal"
+                                                   pattern="[0-9]*([.][0-9]*)?"
                                                    min="0"
                                                    step="0.01"
                                                    value="@FormatInput(line.LineTax)"
@@ -310,9 +337,11 @@
                     <div class="field-group">
                         <label for="invoice-discount">@T("DiscountAmount")</label>
                         <input id="invoice-discount"
-                               class="form-control-erp"
-                               type="number"
-                               min="0"
+                                class="form-control-erp"
+                                type="number"
+                                inputmode="decimal"
+                                pattern="[0-9]*([.][0-9]*)?"
+                                min="0"
                                step="0.01"
                                value="@FormatInput(_discount)"
                                @oninput="UpdateDiscount" />
@@ -321,9 +350,11 @@
                     <div class="field-group">
                         <label for="tax-rate">@T("TaxRate")</label>
                         <input id="tax-rate"
-                               class="form-control-erp"
-                               type="number"
-                               min="0"
+                                class="form-control-erp"
+                                type="number"
+                                inputmode="decimal"
+                                pattern="[0-9]*([.][0-9]*)?"
+                                min="0"
                                max="100"
                                step="0.01"
                                value="@FormatInput(_taxRate)"
@@ -335,9 +366,11 @@
                     <div class="field-group">
                         <label for="shipping-cost">@T("ShippingCost")</label>
                         <input id="shipping-cost"
-                               class="form-control-erp"
-                               type="number"
-                               min="0"
+                                class="form-control-erp"
+                                type="number"
+                                inputmode="decimal"
+                                pattern="[0-9]*([.][0-9]*)?"
+                                min="0"
                                step="0.01"
                                value="@FormatInput(_shippingCost)"
                                @oninput="UpdateShippingCost" />
@@ -346,9 +379,11 @@
                     <div class="field-group">
                         <label for="overhead-cost">@T("OverheadCost")</label>
                         <input id="overhead-cost"
-                               class="form-control-erp"
-                               type="number"
-                               min="0"
+                                class="form-control-erp"
+                                type="number"
+                                inputmode="decimal"
+                                pattern="[0-9]*([.][0-9]*)?"
+                                min="0"
                                step="0.01"
                                value="@FormatInput(_overheadCost)"
                                @oninput="UpdateOverheadCost" />
@@ -503,20 +538,22 @@
         await LoadCatalogAsync();
     }
 
-    private async Task LoadCatalogAsync()
+    private async Task LoadCatalogAsync(bool forceRefresh = false)
     {
         _isLoadingProducts = true;
 
         try
         {
-            var productsTask = ProductRepository.GetAllAsync();
-            var warehousesTask = WarehouseRepository.GetAllAsync();
-            await Task.WhenAll(productsTask, warehousesTask);
+            var snapshot = await UiStateCache.GetOrCreateAsync(
+                "catalog:sales",
+                FetchCatalogAsync,
+                TimeSpan.FromMinutes(2),
+                forceRefresh);
 
             _products.Clear();
-            _products.AddRange(await productsTask);
+            _products.AddRange(snapshot.Products);
             _warehouses.Clear();
-            _warehouses.AddRange(await warehousesTask);
+            _warehouses.AddRange(snapshot.Warehouses);
 
             if (_selectedWarehouseId == Guid.Empty ||
                 _warehouses.All(item =>
@@ -538,6 +575,17 @@
         {
             _isLoadingProducts = false;
         }
+    }
+
+    private async Task<CatalogSnapshot> FetchCatalogAsync()
+    {
+        var productsTask = ProductRepository.GetAllAsync();
+        var warehousesTask = WarehouseRepository.GetAllAsync();
+        await Task.WhenAll(productsTask, warehousesTask);
+
+        return new CatalogSnapshot(
+            (await productsTask).ToList(),
+            (await warehousesTask).ToList());
     }
 
     private void ChangeWarehouse(ChangeEventArgs eventArgs)
@@ -827,6 +875,7 @@
                 .ToList();
 
             await InvoiceRepository.CreateInvoiceAsync(invoice, items);
+            InvalidateTransactionCaches();
 
             var invoiceNumber = invoice.InvoiceNumber;
             Exception? printException = null;
@@ -849,7 +898,7 @@
             _successMessage = string.Format(
                 T("InvoiceSavedMessage"),
                 invoiceNumber);
-            await LoadCatalogAsync();
+            await LoadCatalogAsync(forceRefresh: true);
 
             if (printException is not null)
             {
@@ -1006,6 +1055,18 @@
             ? "P"
             : name.Trim()[0].ToString().ToUpperInvariant();
     }
+
+    private void InvalidateTransactionCaches()
+    {
+        UiStateCache.InvalidateByPrefix("dashboard:");
+        UiStateCache.InvalidateByPrefix("reports:");
+        UiStateCache.InvalidateByPrefix("inventory:");
+        UiStateCache.InvalidateByPrefix("catalog:");
+    }
+
+    private sealed record CatalogSnapshot(
+        IReadOnlyList<Product> Products,
+        IReadOnlyList<Warehouse> Warehouses);
 
     private sealed class InvoiceLineModel
     {

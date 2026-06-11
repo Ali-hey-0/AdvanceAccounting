@@ -7,6 +7,8 @@ using AdvancedAccounting.Shared.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using System.Globalization;
 
 namespace AdvancedAccounting.Data;
 
@@ -50,6 +52,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<Reminder> Reminders => Set<Reminder>();
 
+    public DbSet<AppUser> AppUsers => Set<AppUser>();
+
+    public DbSet<AttendanceLog> AttendanceLogs => Set<AttendanceLog>();
+
+    protected override void OnConfiguring(
+        DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -75,6 +87,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
             entity.Property(product => product.Description)
                 .HasMaxLength(1000);
+
+            entity.Property(product => product.Category)
+                .HasMaxLength(100)
+                .HasDefaultValue(string.Empty)
+                .IsRequired();
+
+            entity.Property(product => product.ImagePath)
+                .HasMaxLength(300);
+
+            entity.HasIndex(product => product.Category);
 
             entity.Property(product => product.PurchasePrice)
                 .HasPrecision(18, 2)
@@ -409,6 +431,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
             entity.HasIndex(invoice => invoice.CustomerClubCardId);
             entity.HasIndex(invoice => invoice.FiscalYearId);
+            entity.HasIndex(invoice => invoice.CreatedByUserId);
 
             entity.Property(invoice => invoice.WarehouseId)
                 .HasDefaultValue(Warehouse.DefaultWarehouseId)
@@ -502,6 +525,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
                 .WithMany(year => year.SalesInvoices)
                 .HasForeignKey(invoice => invoice.FiscalYearId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(invoice => invoice.CreatedByUser)
+                .WithMany(user => user.CreatedInvoices)
+                .HasForeignKey(invoice => invoice.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasQueryFilter(invoice => !invoice.IsDeleted);
         });
@@ -824,6 +852,76 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.HasQueryFilter(reminder => !reminder.IsDeleted);
         });
 
+        modelBuilder.Entity<AppUser>(entity =>
+        {
+            entity.ToTable("AppUsers");
+
+            entity.HasKey(user => user.Id);
+            entity.Property(user => user.Id)
+                .ValueGeneratedNever();
+            entity.Property(user => user.Username)
+                .HasMaxLength(64)
+                .UseCollation("NOCASE")
+                .IsRequired();
+            entity.Property(user => user.FullName)
+                .HasMaxLength(200)
+                .IsRequired();
+            entity.Property(user => user.PasswordHash)
+                .HasMaxLength(512)
+                .IsRequired();
+            entity.Property(user => user.Role)
+                .HasConversion<int>()
+                .IsRequired();
+            entity.Property(user => user.IsActive)
+                .HasDefaultValue(true)
+                .IsRequired();
+
+            entity.HasIndex(user => user.Username)
+                .IsUnique();
+            entity.HasIndex(user => user.Role);
+            entity.HasIndex(user => user.IsActive);
+
+            ConfigureSyncEntity(entity);
+            entity.HasQueryFilter(user => !user.IsDeleted);
+        });
+
+        modelBuilder.Entity<AttendanceLog>(entity =>
+        {
+            entity.ToTable(
+                "AttendanceLogs",
+                table => table.HasCheckConstraint(
+                    "CK_AttendanceLogs_WorkingHours",
+                    "\"TotalWorkingHours\" >= 0"));
+
+            entity.HasKey(log => log.Id);
+            entity.Property(log => log.Id)
+                .ValueGeneratedNever();
+            entity.Property(log => log.LoginTime)
+                .IsRequired();
+            entity.Property(log => log.TotalWorkingHours)
+                .HasDefaultValue(0d)
+                .IsRequired();
+            entity.Property(log => log.DateStamp)
+                .IsRequired();
+
+            entity.HasIndex(log => log.UserId);
+            entity.HasIndex(log => log.LoginTime);
+            entity.HasIndex(log => log.DateStamp);
+            entity.HasIndex(log => new
+                {
+                    log.UserId,
+                    log.DateStamp
+                });
+
+            entity.HasOne(log => log.User)
+                .WithMany(user => user.AttendanceLogs)
+                .HasForeignKey(log => log.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            ConfigureSyncEntity(entity);
+            entity.HasQueryFilter(log => !log.IsDeleted);
+        });
+
         modelBuilder.Entity<AuditLog>(entity =>
         {
             entity.ToTable("AuditLogs");
@@ -874,6 +972,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
             entity.HasQueryFilter(log => !log.IsDeleted);
         });
+
+        ApplyInvariantDateConverters(modelBuilder);
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -963,5 +1063,115 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
         entity.HasIndex(item => item.ServerId)
             .IsUnique();
+    }
+
+    private static void ApplyInvariantDateConverters(
+        ModelBuilder modelBuilder)
+    {
+        var dateTimeConverter = new ValueConverter<DateTime, string>(
+            value => SerializeDateTime(value),
+            value => DeserializeDateTime(value));
+        var nullableDateTimeConverter =
+            new ValueConverter<DateTime?, string?>(
+                value => value.HasValue
+                    ? SerializeDateTime(value.Value)
+                    : null,
+                value => string.IsNullOrWhiteSpace(value)
+                    ? null
+                    : DeserializeDateTime(value));
+        var dateOnlyConverter = new ValueConverter<DateOnly, string>(
+            value => SerializeDateOnly(value),
+            value => DeserializeDateOnly(value));
+        var nullableDateOnlyConverter =
+            new ValueConverter<DateOnly?, string?>(
+                value => value.HasValue
+                    ? SerializeDateOnly(value.Value)
+                    : null,
+                value => string.IsNullOrWhiteSpace(value)
+                    ? null
+                    : DeserializeDateOnly(value));
+
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            foreach (var property in entityType.GetProperties())
+            {
+                if (property.ClrType == typeof(DateTime))
+                {
+                    property.SetValueConverter(dateTimeConverter);
+                    property.SetColumnType("TEXT");
+                }
+                else if (property.ClrType == typeof(DateTime?))
+                {
+                    property.SetValueConverter(
+                        nullableDateTimeConverter);
+                    property.SetColumnType("TEXT");
+                }
+                else if (property.ClrType == typeof(DateOnly))
+                {
+                    property.SetValueConverter(dateOnlyConverter);
+                    property.SetColumnType("TEXT");
+                }
+                else if (property.ClrType == typeof(DateOnly?))
+                {
+                    property.SetValueConverter(
+                        nullableDateOnlyConverter);
+                    property.SetColumnType("TEXT");
+                }
+            }
+        }
+    }
+
+    private static string SerializeDateTime(DateTime value)
+    {
+        var utcValue = value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
+
+        return utcValue.ToString("O", CultureInfo.InvariantCulture);
+    }
+
+    private static DateTime DeserializeDateTime(string value)
+    {
+        if (!DateTime.TryParse(
+                value,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AllowWhiteSpaces |
+                DateTimeStyles.AssumeUniversal |
+                DateTimeStyles.AdjustToUniversal,
+                out var parsed))
+        {
+            throw new FormatException(
+                $"Database date value '{value}' is not a valid " +
+                "culture-invariant date.");
+        }
+
+        return DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
+    }
+
+    private static string SerializeDateOnly(DateOnly value)
+    {
+        return value.ToString(
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture);
+    }
+
+    private static DateOnly DeserializeDateOnly(string value)
+    {
+        if (!DateOnly.TryParseExact(
+                value,
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var parsed))
+        {
+            throw new FormatException(
+                $"Database date-only value '{value}' is not a valid " +
+                "ISO 8601 date.");
+        }
+
+        return parsed;
     }
 }

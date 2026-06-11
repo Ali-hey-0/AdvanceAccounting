@@ -1,5 +1,6 @@
 @inherits LocalizedComponentBase
 @inject LayoutService LayoutService
+@inject IAuthenticationService AuthenticationService
 
 <div class="flex h-full flex-col">
     <div class="brand-row">
@@ -50,17 +51,20 @@
             <span>@T("Dashboard")</span>
         </NavLink>
 
-        <NavLink class="erp-nav-link"
-                 href="inventory"
-                 title="@T("Inventory")"
-                 data-tooltip="@T("Inventory")"
-                 @onclick="NotifyNavigation">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m4 7 8-4 8 4-8 4-8-4Z" />
-                <path d="m4 7 8 4 8-4M4 12l8 4 8-4M4 17l8 4 8-4" />
-            </svg>
-            <span>@T("Inventory")</span>
-        </NavLink>
+        @if (AuthenticationService.IsManager)
+        {
+            <NavLink class="erp-nav-link"
+                     href="inventory"
+                     title="@T("Inventory")"
+                     data-tooltip="@T("Inventory")"
+                     @onclick="NotifyNavigation">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m4 7 8-4 8 4-8 4-8-4Z" />
+                    <path d="m4 7 8 4 8-4M4 12l8 4 8-4M4 17l8 4 8-4" />
+                </svg>
+                <span>@T("Inventory")</span>
+            </NavLink>
+        }
 
         <NavLink class="erp-nav-link"
                  href="sales"
@@ -74,40 +78,65 @@
             <span>@T("SalesInvoices")</span>
         </NavLink>
 
-        <NavLink class="erp-nav-link"
-                 href="purchases"
-                 title="@T("PurchaseInvoices")"
-                 data-tooltip="@T("PurchaseInvoices")"
-                 @onclick="NotifyNavigation">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 7h16l-1 13H5L4 7Z" />
-                <path d="M8 7a4 4 0 0 1 8 0M8 12h8" />
-            </svg>
-            <span>@T("PurchaseInvoices")</span>
-        </NavLink>
+        @if (AuthenticationService.IsManager)
+        {
+            <NavLink class="erp-nav-link"
+                     href="purchases"
+                     title="@T("PurchaseInvoices")"
+                     data-tooltip="@T("PurchaseInvoices")"
+                     @onclick="NotifyNavigation">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 7h16l-1 13H5L4 7Z" />
+                    <path d="M8 7a4 4 0 0 1 8 0M8 12h8" />
+                </svg>
+                <span>@T("PurchaseInvoices")</span>
+            </NavLink>
+        }
 
-        <NavLink class="erp-nav-link"
-                 href="reports"
-                 title="@T("Reports")"
-                 data-tooltip="@T("Reports")"
-                 @onclick="NotifyNavigation">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 19V9M10 19V5M16 19v-7M22 19V3" />
-            </svg>
-            <span>@T("Reports")</span>
-        </NavLink>
+        @if (AuthenticationService.IsManager)
+        {
+            <NavLink class="erp-nav-link"
+                     href="reports"
+                     title="@T("Reports")"
+                     data-tooltip="@T("Reports")"
+                     @onclick="NotifyNavigation">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 19V9M10 19V5M16 19v-7M22 19V3" />
+                </svg>
+                <span>@T("Reports")</span>
+            </NavLink>
+        }
 
-        <NavLink class="erp-nav-link"
-                 href="settings"
-                 title="@T("BackupSettings")"
-                 data-tooltip="@T("BackupSettings")"
-                 @onclick="NotifyNavigation">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.1A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.1A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1A1.7 1.7 0 0 0 15.4 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.16.38.37.72.6 1 .3.36.68.58 1.1.6h.1v4h-.1a1.7 1.7 0 0 0-1.7.4Z" />
-            </svg>
-            <span>@T("BackupSettings")</span>
-        </NavLink>
+        @if (AuthenticationService.IsManager)
+        {
+            <NavLink class="erp-nav-link"
+                     href="users"
+                     title="@T("UserManagement")"
+                     data-tooltip="@T("UserManagement")"
+                     @onclick="NotifyNavigation">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M19 8v6M16 11h6" />
+                </svg>
+                <span>@T("UserManagement")</span>
+            </NavLink>
+        }
+
+        @if (AuthenticationService.IsManager)
+        {
+            <NavLink class="erp-nav-link"
+                     href="settings"
+                     title="@T("BackupSettings")"
+                     data-tooltip="@T("BackupSettings")"
+                     @onclick="NotifyNavigation">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.1A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.1A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1A1.7 1.7 0 0 0 15.4 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.16.38.37.72.6 1 .3.36.68.58 1.1.6h.1v4h-.1a1.7 1.7 0 0 0-1.7.4Z" />
+                </svg>
+                <span>@T("BackupSettings")</span>
+            </NavLink>
+        }
     </nav>
 
     <div class="sidebar-footer">

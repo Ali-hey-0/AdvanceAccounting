@@ -2,6 +2,8 @@
 @inject IProductRepository ProductRepository
 @inject NavigationManager Navigation
 @inject IJSRuntime JSRuntime
+@inject IAuthenticationService AuthenticationService
+@inject UiStateCache UiStateCache
 
 @if (_isOpen)
 {
@@ -50,7 +52,7 @@
                         <button class="@GetItemClass(index)"
                                 type="button"
                                 @key="item.Key"
-                                @onclick="() => SelectItem(item)">
+                                @onclick="() => SelectItemAsync(item)">
                             <span class="command-palette-icon @item.ColorClass">
                                 @if (item.IsProduct)
                                 {
@@ -133,9 +135,20 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await RefreshProductsAsync();
+    }
+
+    private async Task RefreshProductsAsync()
+    {
         try
         {
-            _products.AddRange(await ProductRepository.GetAllAsync());
+            var products = await UiStateCache.GetOrCreateAsync(
+                "catalog:command-palette",
+                async () =>
+                    (await ProductRepository.GetAllAsync()).ToList(),
+                TimeSpan.FromMinutes(2));
+            _products.Clear();
+            _products.AddRange(products);
         }
         catch
         {
@@ -167,6 +180,7 @@
     [JSInvokable]
     public async Task OpenFromShortcutAsync()
     {
+        await RefreshProductsAsync();
         _query = string.Empty;
         _selectedIndex = 0;
         _isOpen = true;
@@ -180,7 +194,7 @@
         _selectedIndex = 0;
     }
 
-    private void HandleKeyDown(KeyboardEventArgs eventArgs)
+    private async Task HandleKeyDown(KeyboardEventArgs eventArgs)
     {
         var items = VisibleItems;
 
@@ -201,7 +215,7 @@
                 break;
 
             case "Enter" when items.Count > 0:
-                SelectItem(items[Math.Clamp(
+                await SelectItemAsync(items[Math.Clamp(
                     _selectedIndex,
                     0,
                     items.Count - 1)]);
@@ -209,9 +223,16 @@
         }
     }
 
-    private void SelectItem(PaletteItem item)
+    private async Task SelectItemAsync(PaletteItem item)
     {
         Close();
+
+        if (!string.IsNullOrWhiteSpace(item.LanguageCode))
+        {
+            await LanguageService.SetLanguageAsync(item.LanguageCode);
+            return;
+        }
+
         Navigation.NavigateTo(item.Target);
     }
 
@@ -224,7 +245,7 @@
 
     private List<PaletteItem> BuildActions()
     {
-        return
+        List<PaletteItem> actions =
         [
             new(
                 "dashboard",
@@ -285,8 +306,52 @@
                 0d,
                 "palette-slate",
                 "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
-                "settings backup تنظیمات پشتیبان ayarlar yedek إعدادات نسخ احتياطي")
+                "settings backup تنظیمات پشتیبان ayarlar yedek إعدادات نسخ احتياطي"),
+            CreateLanguageAction(
+                "en",
+                "English",
+                "EN"),
+            CreateLanguageAction(
+                "fa",
+                "فارسی",
+                "فا"),
+            CreateLanguageAction(
+                "tr",
+                "Türkçe",
+                "TR"),
+            CreateLanguageAction(
+                "ar",
+                "العربية",
+                "AR")
         ];
+
+        return AuthenticationService.IsManager
+            ? actions
+            : actions
+                .Where(item =>
+                    item.Key is "dashboard" or "new-invoice" ||
+                    item.LanguageCode is not null)
+                .ToList();
+    }
+
+    private PaletteItem CreateLanguageAction(
+        string languageCode,
+        string nativeName,
+        string badge)
+    {
+        return new PaletteItem(
+            $"language-{languageCode}",
+            string.Format(
+                T("SwitchToLanguage"),
+                nativeName),
+            $"{T("Language")} · {badge}",
+            string.Empty,
+            false,
+            0d,
+            "palette-slate",
+            "M12 3a9 9 0 1 0 0 18M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18",
+            $"language زبان dil لغة {nativeName} {badge}",
+            languageCode);
     }
 
     private PaletteItem CreateProductItem(Product product)
@@ -368,5 +433,6 @@
         double Stock,
         string ColorClass,
         string IconPath,
-        string SearchText);
+        string SearchText,
+        string? LanguageCode = null);
 }

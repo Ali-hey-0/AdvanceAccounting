@@ -1,0 +1,518 @@
+@inherits LocalizedComponentBase
+
+<article class="interactive-chart panel"
+         aria-label="@AriaLabel">
+    <div class="chart-heading">
+        <div>
+            <p class="panel-title">@Title</p>
+            <p class="panel-subtitle">@Subtitle</p>
+        </div>
+
+        @if (HasMeaningfulData)
+        {
+            <span class="chart-summary">
+                @FormatValue(Points.Sum(point => point.Value))
+            </span>
+        }
+    </div>
+
+    @if (!HasMeaningfulData)
+    {
+        <div class="chart-empty-state">
+            <svg class="chart-empty-illustration"
+                 viewBox="0 0 180 112"
+                 role="img"
+                 aria-label="@EmptyTitle">
+                <defs>
+                    <linearGradient id="@($"{_chartId}-empty")"
+                                    x1="0"
+                                    y1="0"
+                                    x2="1"
+                                    y2="1">
+                        <stop offset="0"
+                              stop-color="var(--app-primary)"
+                              stop-opacity="0.34" />
+                        <stop offset="1"
+                              stop-color="var(--app-primary)"
+                              stop-opacity="0.05" />
+                    </linearGradient>
+                </defs>
+                <rect x="9"
+                      y="10"
+                      width="162"
+                      height="92"
+                      rx="18"
+                      fill="@($"url(#{_chartId}-empty)")" />
+                <path d="M29 79 54 61 76 70 105 39 128 52 151 29"
+                      fill="none"
+                      stroke="var(--app-primary)"
+                      stroke-width="4"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      opacity="0.74" />
+                <circle cx="54" cy="61" r="5" fill="var(--app-surface)" stroke="var(--app-primary)" stroke-width="3" />
+                <circle cx="105" cy="39" r="5" fill="var(--app-surface)" stroke="var(--app-primary)" stroke-width="3" />
+                <circle cx="151" cy="29" r="5" fill="var(--app-surface)" stroke="var(--app-primary)" stroke-width="3" />
+                <path d="M30 88h120"
+                      stroke="var(--app-border)"
+                      stroke-width="2"
+                      stroke-linecap="round" />
+            </svg>
+            <div>
+                <p class="empty-title">@EmptyTitle</p>
+                <p class="empty-copy">@EmptyMessage</p>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="chart-stage">
+            <svg class="area-chart-svg"
+                 viewBox="@($"0 0 {ChartWidth:0} {ChartHeight:0}")"
+                 preserveAspectRatio="xMidYMid meet"
+                 role="img"
+                 aria-label="@AriaLabel"
+                 dir="ltr"
+                 @onmouseleave="HideTooltip">
+                <defs>
+                    <linearGradient id="@($"{_chartId}-gradient")"
+                                    x1="0"
+                                    y1="0"
+                                    x2="0"
+                                    y2="1">
+                        <stop offset="0"
+                              stop-color="var(--app-primary)"
+                              stop-opacity="0.48" />
+                        <stop offset="0.58"
+                              stop-color="var(--app-primary)"
+                              stop-opacity="0.16" />
+                        <stop offset="1"
+                              stop-color="var(--app-primary)"
+                              stop-opacity="0" />
+                    </linearGradient>
+                    <filter id="@($"{_chartId}-glow")"
+                            x="-30%"
+                            y="-30%"
+                            width="160%"
+                            height="160%">
+                        <feGaussianBlur stdDeviation="4"
+                                        result="blur" />
+                        <feMerge>
+                            <feMergeNode in="blur" />
+                            <feMergeNode in="SourceGraphic" />
+                        </feMerge>
+                    </filter>
+                </defs>
+
+                @foreach (var tick in _yTicks)
+                {
+                    <g class="chart-grid-line" @key="tick.Value">
+                        <line x1="@PlotLeft"
+                              y1="@tick.Y"
+                              x2="@(ChartWidth - PlotRight)"
+                              y2="@tick.Y" />
+                        <foreignObject x="0"
+                                       y="@(tick.Y - 10)"
+                                       width="@(PlotLeft - 10)"
+                                       height="20">
+                            <div xmlns="http://www.w3.org/1999/xhtml"
+                                 class="chart-axis-label-html chart-axis-label-y">
+                                @FormatAxisValue(tick.Value)
+                            </div>
+                        </foreignObject>
+                    </g>
+                }
+
+                <path class="chart-area"
+                      d="@_areaPath"
+                      fill="@($"url(#{_chartId}-gradient)")" />
+                <path class="chart-line chart-line-glow"
+                      d="@_linePath"
+                      filter="@($"url(#{_chartId}-glow)")" />
+                <path class="chart-line chart-line-animated"
+                      d="@_linePath" />
+
+                @if (_activePlotPoint is not null)
+                {
+                    <line class="chart-crosshair"
+                          x1="@_activePlotPoint.X"
+                          y1="@PlotTop"
+                          x2="@_activePlotPoint.X"
+                          y2="@(ChartHeight - PlotBottom)" />
+                }
+
+                @foreach (var point in _plotPoints)
+                {
+                    <g class="@GetNodeClass(point)"
+                       @key="point.Point.Key">
+                        <circle class="chart-node-visible"
+                                cx="@point.X"
+                                cy="@point.Y"
+                                r="4.5" />
+                        <circle class="chart-node-hitbox"
+                                cx="@point.X"
+                                cy="@point.Y"
+                                r="20"
+                                tabindex="0"
+                                aria-label="@GetPointAriaLabel(point.Point)"
+                                @onfocus="args => ShowKeyboardTooltip(point)"
+                                @onblur="HideTooltip" />
+                    </g>
+                }
+
+                @foreach (var point in GetLabelPoints())
+                {
+                    <foreignObject x="@(point.X - 44)"
+                                   y="@(ChartHeight - 31)"
+                                   width="88"
+                                   height="22">
+                        <div xmlns="http://www.w3.org/1999/xhtml"
+                             class="chart-axis-label-html chart-axis-label-x">
+                             @GetAxisLabel(point.Point)
+                        </div>
+                    </foreignObject>
+                }
+
+                @foreach (var point in _plotPoints)
+                {
+                    <rect class="chart-trackpad-zone"
+                          x="@GetTrackpadStart(point)"
+                          y="@PlotTop"
+                          width="@GetTrackpadWidth(point)"
+                          height="@(ChartHeight - PlotTop - PlotBottom)"
+                          @key="point.Point.Key"
+                          @onmouseenter="args => ActivatePoint(point, args)"
+                          @onmousemove="args => ActivatePoint(point, args)" />
+                }
+            </svg>
+        </div>
+    }
+</article>
+
+@if (_activePlotPoint is not null)
+{
+    <div class="chart-tooltip"
+         style="@GetTooltipStyle()"
+         role="tooltip"
+         dir="@LanguageService.Direction">
+        <strong>@GetTooltipLabel(_activePlotPoint.Point)</strong>
+        <span>
+            @T("ChartValue"):
+            @FormatValue(_activePlotPoint.Point.Value)
+        </span>
+    </div>
+}
+
+@code {
+    private const double ChartWidth = 720d;
+    private const double ChartHeight = 280d;
+    private const double PlotLeft = 58d;
+    private const double PlotRight = 20d;
+    private const double PlotTop = 24d;
+    private const double PlotBottom = 44d;
+
+    private readonly string _chartId = $"chart-{Guid.NewGuid():N}";
+    private IReadOnlyList<PlotPoint> _plotPoints = [];
+    private IReadOnlyList<AxisTick> _yTicks = [];
+    private string _linePath = string.Empty;
+    private string _areaPath = string.Empty;
+    private PlotPoint? _activePlotPoint;
+    private double _tooltipX;
+    private double _tooltipY;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ChartPoint> Points { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    [Parameter]
+    public string Subtitle { get; set; } = string.Empty;
+
+    [Parameter]
+    public string AriaLabel { get; set; } = string.Empty;
+
+    [Parameter]
+    public string EmptyTitle { get; set; } = string.Empty;
+
+    [Parameter]
+    public string EmptyMessage { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool IsCurrency { get; set; } = true;
+
+    [Parameter]
+    public string NumberFormat { get; set; } = "N2";
+
+    private bool HasMeaningfulData =>
+        Points.Count > 0 &&
+        Points.Any(point => point.Value != 0m);
+
+    protected override void OnParametersSet()
+    {
+        BuildChartGeometry();
+        base.OnParametersSet();
+    }
+
+    private void BuildChartGeometry()
+    {
+        _activePlotPoint = null;
+
+        if (Points.Count == 0)
+        {
+            _plotPoints = [];
+            _yTicks = [];
+            _linePath = string.Empty;
+            _areaPath = string.Empty;
+            return;
+        }
+
+        var values = Points.Select(point => point.Value).ToArray();
+        var minimum = Math.Min(0m, values.Min());
+        var maximum = Math.Max(0m, values.Max());
+
+        if (minimum == maximum)
+        {
+            maximum = minimum + 1m;
+        }
+
+        var range = maximum - minimum;
+        var paddedMinimum = minimum < 0m
+            ? minimum - range * 0.08m
+            : 0m;
+        var paddedMaximum = maximum + range * 0.08m;
+        var plotWidth = ChartWidth - PlotLeft - PlotRight;
+        var xStep = Points.Count == 1
+            ? 0d
+            : plotWidth / (Points.Count - 1);
+        var generatedPoints = new List<PlotPoint>(Points.Count);
+
+        for (var index = 0; index < Points.Count; index++)
+        {
+            var x = Points.Count == 1
+                ? PlotLeft + plotWidth / 2d
+                : PlotLeft + index * xStep;
+            var y = MapValueToY(
+                Points[index].Value,
+                paddedMinimum,
+                paddedMaximum);
+
+            generatedPoints.Add(new PlotPoint(Points[index], x, y));
+        }
+
+        _plotPoints = generatedPoints;
+        _linePath = BuildSmoothPath(generatedPoints);
+
+        var baselineY = MapValueToY(
+            0m,
+            paddedMinimum,
+            paddedMaximum);
+        _areaPath =
+            $"{_linePath} L {FormatSvg(generatedPoints[^1].X)} " +
+            $"{FormatSvg(baselineY)} L {FormatSvg(generatedPoints[0].X)} " +
+            $"{FormatSvg(baselineY)} Z";
+        _yTicks = BuildTicks(paddedMinimum, paddedMaximum);
+    }
+
+    private static string BuildSmoothPath(
+        IReadOnlyList<PlotPoint> points)
+    {
+        if (points.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var path =
+            $"M {FormatSvg(points[0].X)} {FormatSvg(points[0].Y)}";
+
+        for (var index = 1; index < points.Count; index++)
+        {
+            var previous = points[index - 1];
+            var current = points[index];
+            var controlX = (previous.X + current.X) / 2d;
+
+            path +=
+                $" C {FormatSvg(controlX)} {FormatSvg(previous.Y)}, " +
+                $"{FormatSvg(controlX)} {FormatSvg(current.Y)}, " +
+                $"{FormatSvg(current.X)} {FormatSvg(current.Y)}";
+        }
+
+        return path;
+    }
+
+    private static double MapValueToY(
+        decimal value,
+        decimal minimum,
+        decimal maximum)
+    {
+        var plotHeight = ChartHeight - PlotTop - PlotBottom;
+        var normalized = maximum == minimum
+            ? 0.5m
+            : (value - minimum) / (maximum - minimum);
+
+        return PlotTop +
+            plotHeight *
+            (1d - Convert.ToDouble(normalized));
+    }
+
+    private static IReadOnlyList<AxisTick> BuildTicks(
+        decimal minimum,
+        decimal maximum)
+    {
+        const int tickCount = 4;
+        var ticks = new List<AxisTick>(tickCount + 1);
+
+        for (var index = 0; index <= tickCount; index++)
+        {
+            var ratio = Convert.ToDecimal(index) / tickCount;
+            var value = maximum - (maximum - minimum) * ratio;
+            var y = PlotTop +
+                (ChartHeight - PlotTop - PlotBottom) *
+                index / tickCount;
+            ticks.Add(new AxisTick(value, y));
+        }
+
+        return ticks;
+    }
+
+    private IReadOnlyList<PlotPoint> GetLabelPoints()
+    {
+        const int maximumLabelCount = 5;
+
+        if (_plotPoints.Count <= maximumLabelCount)
+        {
+            return _plotPoints;
+        }
+
+        var step = (int)Math.Ceiling(
+            (_plotPoints.Count - 1d) /
+            (maximumLabelCount - 1d));
+        return _plotPoints.Where(
+            (_, index) =>
+                index == 0 ||
+                index == _plotPoints.Count - 1 ||
+                index % step == 0)
+            .Take(maximumLabelCount)
+            .ToList();
+    }
+
+    private void ActivatePoint(
+        PlotPoint point,
+        MouseEventArgs args)
+    {
+        _activePlotPoint = point;
+        _tooltipX = args.ClientX + 14d;
+        _tooltipY = args.ClientY + 14d;
+    }
+
+    private void ShowKeyboardTooltip(PlotPoint point)
+    {
+        _activePlotPoint = point;
+        _tooltipX = 24d;
+        _tooltipY = 96d;
+    }
+
+    private void HideTooltip()
+    {
+        _activePlotPoint = null;
+    }
+
+    private string GetTooltipStyle()
+    {
+        return FormattableString.Invariant(
+            $"left: {_tooltipX:0.##}px; top: {_tooltipY:0.##}px;");
+    }
+
+    private string GetTooltipLabel(ChartPoint point)
+    {
+        return point.Date.HasValue
+            ? DateText(point.Date.Value)
+            : point.Label;
+    }
+
+    private string GetAxisLabel(ChartPoint point)
+    {
+        return point.Date.HasValue
+            ? DateText(point.Date.Value, "MM/dd")
+            : point.Label;
+    }
+
+    private string GetNodeClass(PlotPoint point)
+    {
+        return ReferenceEquals(_activePlotPoint, point)
+            ? "chart-node is-active"
+            : "chart-node";
+    }
+
+    private double GetTrackpadStart(PlotPoint point)
+    {
+        var index = GetPointIndex(point);
+        var previousX = index == 0
+            ? PlotLeft
+            : (_plotPoints[index - 1].X + point.X) / 2d;
+
+        return previousX;
+    }
+
+    private double GetTrackpadWidth(PlotPoint point)
+    {
+        var index = GetPointIndex(point);
+        var start = GetTrackpadStart(point);
+        var end = index == _plotPoints.Count - 1
+            ? ChartWidth - PlotRight
+            : (point.X + _plotPoints[index + 1].X) / 2d;
+
+        return Math.Max(1d, end - start);
+    }
+
+    private int GetPointIndex(PlotPoint point)
+    {
+        for (var index = 0; index < _plotPoints.Count; index++)
+        {
+            if (ReferenceEquals(_plotPoints[index], point))
+            {
+                return index;
+            }
+        }
+
+        return 0;
+    }
+
+    private string GetPointAriaLabel(ChartPoint point)
+    {
+        return $"{GetTooltipLabel(point)}: {FormatValue(point.Value)}";
+    }
+
+    private string FormatValue(decimal value)
+    {
+        return IsCurrency
+            ? Money(value)
+            : Number(value, NumberFormat);
+    }
+
+    private string FormatAxisValue(decimal value)
+    {
+        if (IsCurrency)
+        {
+            return Number(value, "N0");
+        }
+
+        return Number(value, NumberFormat);
+    }
+
+    private static string FormatSvg(double value)
+    {
+        return value.ToString(
+            "0.###",
+            System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private sealed record PlotPoint(
+        ChartPoint Point,
+        double X,
+        double Y);
+
+    private sealed record AxisTick(
+        decimal Value,
+        double Y);
+}

@@ -7,6 +7,7 @@
 @inject IWarehouseRepository WarehouseRepository
 @inject IPurchaseInvoiceRepository PurchaseInvoiceRepository
 @inject PricingService PricingService
+@inject UiStateCache UiStateCache
 
 <PageTitle>@T("PurchaseInvoices")</PageTitle>
 
@@ -86,9 +87,11 @@
                 <div class="field-group">
                     <label for="default-markup">@T("DefaultMarkup")</label>
                     <input id="default-markup"
-                           class="form-control-erp"
-                           type="number"
-                           min="0"
+                            class="form-control-erp"
+                            type="number"
+                            inputmode="decimal"
+                            pattern="[0-9]*([.][0-9]*)?"
+                            min="0"
                            step="0.1"
                            value="@FormatInput(_defaultMarkup)"
                            @oninput="UpdateDefaultMarkup" />
@@ -138,6 +141,8 @@
                                     <td>
                                         <input class="table-number-input"
                                                type="number"
+                                               inputmode="decimal"
+                                               pattern="[0-9]*([.][0-9]*)?"
                                                min="0.0001"
                                                step="0.01"
                                                value="@FormatInput(line.Quantity)"
@@ -146,6 +151,8 @@
                                     <td>
                                         <input class="table-number-input"
                                                type="number"
+                                               inputmode="decimal"
+                                               pattern="[0-9]*([.][0-9]*)?"
                                                min="0"
                                                step="0.01"
                                                value="@FormatInput(line.UnitCost)"
@@ -154,6 +161,8 @@
                                     <td>
                                         <input class="table-number-input"
                                                type="number"
+                                               inputmode="decimal"
+                                               pattern="[0-9]*([.][0-9]*)?"
                                                min="0"
                                                step="0.01"
                                                value="@FormatInput(line.LineDiscount)"
@@ -162,6 +171,8 @@
                                     <td>
                                         <input class="table-number-input"
                                                type="number"
+                                               inputmode="decimal"
+                                               pattern="[0-9]*([.][0-9]*)?"
                                                min="0"
                                                step="0.01"
                                                value="@FormatInput(line.LineTax)"
@@ -180,6 +191,8 @@
                                     <td>
                                         <input class="table-number-input"
                                                type="number"
+                                               inputmode="decimal"
+                                               pattern="[0-9]*([.][0-9]*)?"
                                                min="0"
                                                step="0.01"
                                                value="@FormatInput(line.RetailPrice)"
@@ -222,9 +235,11 @@
                     <div class="field-group">
                         <label for="purchase-discount">@T("Discount")</label>
                         <input id="purchase-discount"
-                               class="form-control-erp"
-                               type="number"
-                               min="0"
+                                class="form-control-erp"
+                                type="number"
+                                inputmode="decimal"
+                                pattern="[0-9]*([.][0-9]*)?"
+                                min="0"
                                step="0.01"
                                value="@FormatInput(_discount)"
                                @oninput="UpdateDiscount" />
@@ -233,9 +248,11 @@
                     <div class="field-group">
                         <label for="purchase-tax">@T("Tax")</label>
                         <input id="purchase-tax"
-                               class="form-control-erp"
-                               type="number"
-                               min="0"
+                                class="form-control-erp"
+                                type="number"
+                                inputmode="decimal"
+                                pattern="[0-9]*([.][0-9]*)?"
+                                min="0"
                                step="0.01"
                                value="@FormatInput(_tax)"
                                @oninput="UpdateTax" />
@@ -322,11 +339,12 @@
 
         try
         {
-            var productTask = ProductRepository.GetAllAsync();
-            var warehouseTask = WarehouseRepository.GetAllAsync();
-            await Task.WhenAll(productTask, warehouseTask);
-            _products.AddRange(await productTask);
-            _warehouses.AddRange(await warehouseTask);
+            var snapshot = await UiStateCache.GetOrCreateAsync(
+                "catalog:purchases",
+                FetchCatalogAsync,
+                TimeSpan.FromMinutes(2));
+            _products.AddRange(snapshot.Products);
+            _warehouses.AddRange(snapshot.Warehouses);
             _warehouseId = _warehouses
                 .FirstOrDefault(warehouse =>
                     warehouse.Id == Warehouse.DefaultWarehouseId)
@@ -342,6 +360,17 @@
         {
             _isLoading = false;
         }
+    }
+
+    private async Task<CatalogSnapshot> FetchCatalogAsync()
+    {
+        var productTask = ProductRepository.GetAllAsync();
+        var warehouseTask = WarehouseRepository.GetAllAsync();
+        await Task.WhenAll(productTask, warehouseTask);
+
+        return new CatalogSnapshot(
+            (await productTask).ToList(),
+            (await warehouseTask).ToList());
     }
 
     private void AddSelectedProduct(ChangeEventArgs eventArgs)
@@ -546,6 +575,7 @@
             await PurchaseInvoiceRepository.CreateAsync(
                 invoice,
                 items);
+            InvalidateTransactionCaches();
             _successMessage = string.Format(
                 T("PurchaseSavedMessage"),
                 invoice.InvoiceNumber);
@@ -584,6 +614,14 @@
     {
         _successMessage = null;
         _errorMessage = null;
+    }
+
+    private void InvalidateTransactionCaches()
+    {
+        UiStateCache.InvalidateByPrefix("dashboard:");
+        UiStateCache.InvalidateByPrefix("reports:");
+        UiStateCache.InvalidateByPrefix("inventory:");
+        UiStateCache.InvalidateByPrefix("catalog:");
     }
 
     private static Guid CreateStableSupplierId(string supplierName)
@@ -634,6 +672,10 @@
             2,
             MidpointRounding.AwayFromZero);
     }
+
+    private sealed record CatalogSnapshot(
+        IReadOnlyList<Product> Products,
+        IReadOnlyList<Warehouse> Warehouses);
 
     private sealed class PurchaseLineModel
     {

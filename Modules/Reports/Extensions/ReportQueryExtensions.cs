@@ -40,6 +40,12 @@ public static class ReportQueryExtensions
                 invoice.CustomerClubCardId == filter.ContactId.Value);
         }
 
+        if (filter.SalespersonId.HasValue)
+        {
+            query = query.Where(invoice =>
+                invoice.CreatedByUserId == filter.SalespersonId.Value);
+        }
+
         if (filter.MinAmount.HasValue)
         {
             query = query.Where(invoice =>

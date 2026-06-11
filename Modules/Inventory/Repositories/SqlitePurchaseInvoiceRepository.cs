@@ -1,5 +1,6 @@
 using AdvancedAccounting.Data;
 using AdvancedAccounting.Modules.Core.Repositories;
+using AdvancedAccounting.Modules.Core.Services;
 using AdvancedAccounting.Modules.Financial.Models;
 using AdvancedAccounting.Modules.Financial.Services;
 using AdvancedAccounting.Modules.Inventory.Models;
@@ -15,7 +16,8 @@ namespace AdvancedAccounting.Modules.Inventory.Repositories;
 public sealed class SqlitePurchaseInvoiceRepository(
     IDbContextFactory<AppDbContext> dbContextFactory,
     IAuditLogRepository auditLogRepository,
-    IFiscalYearService fiscalYearService)
+    IFiscalYearService fiscalYearService,
+    IAuthenticationService authenticationService)
     : IPurchaseInvoiceRepository
 {
     public async Task CreateAsync(
@@ -23,6 +25,7 @@ public sealed class SqlitePurchaseInvoiceRepository(
         IReadOnlyCollection<PurchaseInvoiceItem> items,
         CancellationToken cancellationToken = default)
     {
+        authenticationService.RequireManager();
         ArgumentNullException.ThrowIfNull(invoice);
         ArgumentNullException.ThrowIfNull(items);
         Validate(invoice, items);

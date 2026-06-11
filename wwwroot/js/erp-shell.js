@@ -1,6 +1,8 @@
 (() => {
     const outsideClickHandlers = new Map();
     const commandPaletteHandlers = new Map();
+    let numericInputGuardInitialized = false;
+    let numericInputObserver = null;
 
     function createRegistrationId(prefix) {
         const randomValue =
@@ -31,6 +33,78 @@
             (0.2126 * linearChannels[0]) +
             (0.7152 * linearChannels[1]) +
             (0.0722 * linearChannels[2]));
+    }
+
+    function configureNumericInput(input) {
+        if (!(input instanceof HTMLInputElement) ||
+            input.type !== "number") {
+            return;
+        }
+
+        input.inputMode = "decimal";
+        input.pattern = "[0-9]*([.][0-9]*)?";
+        input.dataset.numericInput = "decimal";
+    }
+
+    function configureNumericInputs(root) {
+        if (root instanceof HTMLInputElement) {
+            configureNumericInput(root);
+        }
+
+        root.querySelectorAll?.('input[type="number"]')
+            .forEach(configureNumericInput);
+    }
+
+    function installNumericInputGuard() {
+        if (numericInputGuardInitialized) {
+            return;
+        }
+
+        numericInputGuardInitialized = true;
+        configureNumericInputs(document);
+
+        document.addEventListener("keydown", event => {
+            const input = event.target;
+
+            if (!(input instanceof HTMLInputElement) ||
+                input.dataset.numericInput !== "decimal") {
+                return;
+            }
+
+            if (["e", "E", "+", "-"].includes(event.key)) {
+                event.preventDefault();
+            }
+        }, true);
+
+        document.addEventListener("beforeinput", event => {
+            const input = event.target;
+
+            if (!(input instanceof HTMLInputElement) ||
+                input.dataset.numericInput !== "decimal" ||
+                !event.data) {
+                return;
+            }
+
+            if (!/^[0-9.,]+$/.test(event.data)) {
+                event.preventDefault();
+            }
+        }, true);
+
+        numericInputObserver = new MutationObserver(mutations => {
+            for (const mutation of mutations) {
+                for (const node of mutation.addedNodes) {
+                    if (node instanceof Element) {
+                        configureNumericInputs(node);
+                    }
+                }
+            }
+        });
+        numericInputObserver.observe(
+            document.documentElement,
+            {
+                childList: true,
+                subtree: true
+            });
     }
 
     window.erpShell = {
@@ -161,6 +235,19 @@
             window.requestAnimationFrame(() => {
                 element?.focus();
             });
+        },
+
+        initializeInputGuards() {
+            installNumericInputGuard();
         }
     };
+
+    if (document.readyState === "loading") {
+        document.addEventListener(
+            "DOMContentLoaded",
+            installNumericInputGuard,
+            { once: true });
+    } else {
+        installNumericInputGuard();
+    }
 })();

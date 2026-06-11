@@ -136,6 +136,68 @@ public sealed class SqliteFinancialRepository(
         };
     }
 
+    public async Task<IReadOnlyList<DailyFinancialTrendPoint>>
+        GetDailyFinancialTrendAsync(
+            DateTime startDate,
+            DateTime endDate)
+    {
+        var localStart = AsLocalDate(startDate);
+        var localEnd = AsLocalDate(endDate);
+
+        if (localEnd <= localStart)
+        {
+            throw new ArgumentException(
+                "The end date must be later than the start date.",
+                nameof(endDate));
+        }
+
+        var (startUtc, endUtc) = NormalizeRange(
+            localStart,
+            localEnd);
+
+        await using var dbContext =
+            await dbContextFactory.CreateDbContextAsync();
+
+        var invoices = await dbContext.Invoices
+            .AsNoTracking()
+            .Include(invoice => invoice.Items)
+            .Where(invoice =>
+                invoice.Status != InvoiceStatus.Voided &&
+                invoice.CreatedAt >= startUtc &&
+                invoice.CreatedAt < endUtc)
+            .ToListAsync();
+
+        var dailyInvoices = invoices
+            .GroupBy(invoice => invoice.CreatedAt.ToLocalTime().Date)
+            .ToDictionary(
+                group => group.Key,
+                group => group.ToList());
+
+        var points = new List<DailyFinancialTrendPoint>();
+
+        for (var date = localStart; date < localEnd; date = date.AddDays(1))
+        {
+            if (!dailyInvoices.TryGetValue(date, out var dayInvoices))
+            {
+                points.Add(new DailyFinancialTrendPoint(
+                    date,
+                    0m,
+                    0m));
+                continue;
+            }
+
+            points.Add(new DailyFinancialTrendPoint(
+                date,
+                decimal.Round(
+                    dayInvoices.Sum(invoice => invoice.FinalAmount),
+                    2,
+                    MidpointRounding.AwayFromZero),
+                CalculateNetProfit(dayInvoices)));
+        }
+
+        return points;
+    }
+
     public async Task<IEnumerable<ProductSalesDto>>
         GetTopSellingProductsAsync(int count)
     {
@@ -324,6 +386,15 @@ public sealed class SqliteFinancialRepository(
             _ => DateTime.SpecifyKind(
                 value,
                 DateTimeKind.Local).ToUniversalTime()
+        };
+    }
+
+    private static DateTime AsLocalDate(DateTime value)
+    {
+        return value.Kind switch
+        {
+            DateTimeKind.Utc => value.ToLocalTime().Date,
+            _ => value.Date
         };
     }
 

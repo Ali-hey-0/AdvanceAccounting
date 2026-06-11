@@ -2,11 +2,12 @@
 @inherits LocalizedComponentBase
 @inject IFinancialRepository FinancialRepository
 @inject IProductRepository ProductRepository
+@inject UiStateCache UiStateCache
 
 <PageTitle>@T("Dashboard")</PageTitle>
 
-<div class="page-stack">
-    <section class="page-heading">
+<div class="page-stack space-y-4">
+    <section class="page-heading gap-4">
         <div>
             <p class="eyebrow">@T("FinancialOverview")</p>
             <h1 class="page-title">@T("Dashboard")</h1>
@@ -16,7 +17,7 @@
         <button class="secondary-button"
                 type="button"
                 disabled="@_isLoading"
-                @onclick="LoadDashboardAsync">
+                @onclick="RefreshDashboardAsync">
             <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.68M20 4v4.68h-4.68" />
             </svg>
@@ -44,6 +45,14 @@
                 </div>
             }
         </div>
+
+        <DashboardCharts IsLoading="true" />
+
+        <section class="panel">
+            <SkeletonTable Rows="5"
+                           Columns="5"
+                           AriaLabel="@T("LoadingFinancialData")" />
+        </section>
     }
     else
     {
@@ -97,6 +106,11 @@
                 <p class="metric-note">@T("PotentialGrossProfitNote")</p>
             </article>
         </section>
+
+        <DashboardCharts
+            FinancialTrend="@_financialTrend"
+            PaymentPoints="@GetPaymentChartPoints()"
+            StockPoints="@GetStockChartPoints()" />
 
         <section class="dashboard-grid">
             <article class="panel">
@@ -164,8 +178,27 @@
 
             @if (_topSellingProducts.Count == 0)
             {
-                <div class="empty-state compact-empty">
-                    <p class="empty-copy">@T("NoSalesProducts")</p>
+                <div class="empty-state compact-empty illustrated-empty">
+                    <svg class="empty-state-illustration"
+                         viewBox="0 0 160 112"
+                         role="img"
+                         aria-label="@T("NoTopProducts")">
+                        <rect x="14" y="14" width="132" height="84" rx="18"
+                              fill="var(--app-primary-soft)" />
+                        <path d="M35 78V58M61 78V44M87 78V64M113 78V32M32 82h92"
+                              fill="none"
+                              stroke="var(--app-primary)"
+                              stroke-width="6"
+                              stroke-linecap="round" />
+                        <circle cx="113" cy="32" r="8"
+                                fill="var(--app-surface)"
+                                stroke="var(--app-primary)"
+                                stroke-width="4" />
+                    </svg>
+                    <div>
+                        <p class="empty-title">@T("NoTopProducts")</p>
+                        <p class="empty-copy">@T("BuildSalesHistory")</p>
+                    </div>
                 </div>
             }
             else
@@ -209,8 +242,28 @@
 
             @if (_upcomingCheques.Count == 0)
             {
-                <div class="empty-state compact-empty">
-                    <p class="empty-copy">@T("NoUpcomingCheques")</p>
+                <div class="empty-state compact-empty illustrated-empty">
+                    <svg class="empty-state-illustration"
+                         viewBox="0 0 160 112"
+                         role="img"
+                         aria-label="@T("NoUpcomingCheques")">
+                        <rect x="18" y="20" width="124" height="76" rx="16"
+                              fill="var(--app-primary-soft)" />
+                        <path d="M39 47h82M39 65h48M102 65h19M39 80h29"
+                              fill="none"
+                              stroke="var(--app-primary)"
+                              stroke-width="5"
+                              stroke-linecap="round" />
+                        <path d="M112 13v18M103 22h18"
+                              fill="none"
+                              stroke="var(--emerald-500)"
+                              stroke-width="5"
+                              stroke-linecap="round" />
+                    </svg>
+                    <div>
+                        <p class="empty-title">@T("UpcomingCheques")</p>
+                        <p class="empty-copy">@T("NoUpcomingCheques")</p>
+                    </div>
                 </div>
             }
             else
@@ -319,6 +372,7 @@
     private List<LowStockRow> _lowStockRows = [];
     private List<ProductSalesDto> _topSellingProducts = [];
     private List<Cheque> _upcomingCheques = [];
+    private IReadOnlyList<DailyFinancialTrendPoint> _financialTrend = [];
     private bool _isLoading = true;
     private string? _errorMessage;
 
@@ -327,36 +381,33 @@
         await LoadDashboardAsync();
     }
 
-    private async Task LoadDashboardAsync()
+    private Task RefreshDashboardAsync()
+    {
+        return LoadDashboardAsync(forceRefresh: true);
+    }
+
+    private async Task LoadDashboardAsync(bool forceRefresh = false)
     {
         _isLoading = true;
         _errorMessage = null;
 
         try
         {
-            var dashboardTask =
-                FinancialRepository.GetDailyDashboardStatsAsync();
-            var analyticsTask =
-                ProductRepository.GetInventoryAnalyticsAsync();
-            var productsTask =
-                ProductRepository.GetAllAsync();
-            var topSellingTask =
-                FinancialRepository.GetTopSellingProductsAsync(5);
-            var chequesTask =
-                FinancialRepository.GetUpcomingChequesAsync(30);
+            var snapshot = await UiStateCache.GetOrCreateAsync(
+                "dashboard:overview",
+                FetchDashboardSnapshotAsync,
+                TimeSpan.FromSeconds(45),
+                forceRefresh);
 
-            await Task.WhenAll(
-                dashboardTask,
-                analyticsTask,
-                productsTask,
-                topSellingTask,
-                chequesTask);
-
-            _dashboardStats = await dashboardTask;
-            _inventoryAnalytics = await analyticsTask;
-            _products = (await productsTask).ToList();
-            _topSellingProducts = (await topSellingTask).ToList();
-            _upcomingCheques = (await chequesTask).ToList();
+            _dashboardStats = snapshot.DashboardStats.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value,
+                StringComparer.Ordinal);
+            _inventoryAnalytics = snapshot.InventoryAnalytics;
+            _products = snapshot.Products.ToList();
+            _topSellingProducts = snapshot.TopSellingProducts.ToList();
+            _upcomingCheques = snapshot.UpcomingCheques.ToList();
+            _financialTrend = snapshot.FinancialTrend;
             _lowStockRows = _products
                 .SelectMany(
                     product => product.WarehouseStocks
@@ -378,6 +429,40 @@
         {
             _isLoading = false;
         }
+    }
+
+    private async Task<DashboardSnapshot> FetchDashboardSnapshotAsync()
+    {
+        var dashboardTask =
+            FinancialRepository.GetDailyDashboardStatsAsync();
+        var analyticsTask =
+            ProductRepository.GetInventoryAnalyticsAsync();
+        var productsTask =
+            ProductRepository.GetAllAsync();
+        var topSellingTask =
+            FinancialRepository.GetTopSellingProductsAsync(5);
+        var chequesTask =
+            FinancialRepository.GetUpcomingChequesAsync(30);
+        var trendTask =
+            FinancialRepository.GetDailyFinancialTrendAsync(
+                DateTime.Today.AddDays(-13),
+                DateTime.Today.AddDays(1));
+
+        await Task.WhenAll(
+            dashboardTask,
+            analyticsTask,
+            productsTask,
+            topSellingTask,
+            chequesTask,
+            trendTask);
+
+        return new DashboardSnapshot(
+            await dashboardTask,
+            await analyticsTask,
+            (await productsTask).ToList(),
+            (await topSellingTask).ToList(),
+            (await chequesTask).ToList(),
+            await trendTask);
     }
 
     private IEnumerable<PaymentBreakdownItem> GetPaymentBreakdown()
@@ -402,6 +487,41 @@
                 "progress-amber",
                 total)
         ];
+    }
+
+    private IReadOnlyList<ChartPoint> GetPaymentChartPoints()
+    {
+        return
+        [
+            new ChartPoint(
+                "cash",
+                T("Cash"),
+                GetStat("Total Cash")),
+            new ChartPoint(
+                "card",
+                T("Card"),
+                GetStat("Total Card")),
+            new ChartPoint(
+                "credit",
+                T("Credit"),
+                GetStat("Total Credit"))
+        ];
+    }
+
+    private IReadOnlyList<ChartPoint> GetStockChartPoints()
+    {
+        return _products
+            .Select(product => new ChartPoint(
+                product.Id.ToString("N"),
+                product.Name,
+                Convert.ToDecimal(
+                    product.WarehouseStocks
+                        .Where(stock => !stock.IsDeleted)
+                        .Sum(stock => stock.CurrentStock))))
+            .Where(point => point.Value > 0m)
+            .OrderByDescending(point => point.Value)
+            .Take(8)
+            .ToList();
     }
 
     private static PaymentBreakdownItem CreatePaymentBreakdownItem(
@@ -471,4 +591,12 @@
     private sealed record LowStockRow(
         Product Product,
         WarehouseStock Stock);
+
+    private sealed record DashboardSnapshot(
+        IReadOnlyDictionary<string, decimal> DashboardStats,
+        InventoryAnalytics InventoryAnalytics,
+        IReadOnlyList<Product> Products,
+        IReadOnlyList<ProductSalesDto> TopSellingProducts,
+        IReadOnlyList<Cheque> UpcomingCheques,
+        IReadOnlyList<DailyFinancialTrendPoint> FinancialTrend);
 }

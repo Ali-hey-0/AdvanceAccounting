@@ -18,6 +18,11 @@ public interface IFinancialRepository
 
     Task<Dictionary<string, decimal>> GetDailyDashboardStatsAsync();
 
+    Task<IReadOnlyList<DailyFinancialTrendPoint>>
+        GetDailyFinancialTrendAsync(
+            DateTime startDate,
+            DateTime endDate);
+
     Task<IEnumerable<ProductSalesDto>> GetTopSellingProductsAsync(
         int count);
 

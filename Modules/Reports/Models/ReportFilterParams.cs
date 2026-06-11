@@ -10,6 +10,8 @@ public sealed class ReportFilterParams
 
     public Guid? ContactId { get; set; }
 
+    public Guid? SalespersonId { get; set; }
+
     public decimal? MinAmount { get; set; }
 
     public decimal? MaxAmount { get; set; }

@@ -22,7 +22,8 @@ public sealed class SqliteInvoiceRepository(
     IAuditLogRepository auditLogRepository,
     IFiscalYearService fiscalYearService,
     LoyaltyService loyaltyService,
-    INotificationService notificationService)
+    INotificationService notificationService,
+    IAuthenticationService authenticationService)
     : IInvoiceRepository
 {
     public async Task CreateInvoiceAsync(
@@ -34,6 +35,8 @@ public sealed class SqliteInvoiceRepository(
 
         var invoiceItems = items.ToList();
         ValidateInvoice(invoice, invoiceItems);
+        var currentUser =
+            authenticationService.RequireAuthenticatedUser();
 
         await using var dbContext =
             await dbContextFactory.CreateDbContextAsync();
@@ -84,7 +87,8 @@ public sealed class SqliteInvoiceRepository(
                 stockRows,
                 fiscalYear,
                 utcNow,
-                warehouse.Name);
+                warehouse.Name,
+                currentUser.Id);
 
             await ApplyCustomerLoyaltyAsync(
                 dbContext,
@@ -251,6 +255,8 @@ public sealed class SqliteInvoiceRepository(
 
     public async Task VoidInvoiceAsync(Guid id, string reason)
     {
+        authenticationService.RequireManager();
+
         if (string.IsNullOrWhiteSpace(reason))
         {
             throw new ArgumentException(
@@ -523,7 +529,8 @@ public sealed class SqliteInvoiceRepository(
         IReadOnlyDictionary<Guid, WarehouseStock> stockRows,
         FiscalYear fiscalYear,
         DateTime utcNow,
-        string warehouseName)
+        string warehouseName,
+        Guid createdByUserId)
     {
         if (invoice.Id == Guid.Empty)
         {
@@ -541,6 +548,7 @@ public sealed class SqliteInvoiceRepository(
             : invoice.CustomerPhone.Trim();
         invoice.FiscalYearId = fiscalYear.Id;
         invoice.FiscalYear = fiscalYear;
+        invoice.CreatedByUserId = createdByUserId;
         invoice.Discount = Round(invoice.Discount);
         invoice.TaxRate = Round(invoice.TaxRate);
         invoice.ShippingCost = Round(invoice.ShippingCost);

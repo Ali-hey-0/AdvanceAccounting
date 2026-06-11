@@ -6,6 +6,8 @@
 @using AdvancedAccounting.Modules.Inventory.Services
 @inject PricingService PricingService
 @inject BarcodeService BarcodeService
+@inject IAuthenticationService AuthenticationService
+@inject UiStateCache UiStateCache
 
 <PageTitle>@T("InventoryManagement")</PageTitle>
 
@@ -17,14 +19,17 @@
             <p class="page-subtitle">@T("InventorySubtitle")</p>
         </div>
 
-        <button class="primary-button"
-                type="button"
-                @onclick="OpenAddModal">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-            </svg>
-            @T("AddProduct")
-        </button>
+        @if (AuthenticationService.IsManager)
+        {
+            <button class="primary-button"
+                    type="button"
+                    @onclick="OpenAddModal">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                </svg>
+                @T("AddProduct")
+            </button>
+        }
     </section>
 
     @if (!string.IsNullOrWhiteSpace(_successMessage))
@@ -64,7 +69,7 @@
             <button class="text-button"
                     type="button"
                     disabled="@_isLoading"
-                    @onclick="LoadProductsAsync">
+                    @onclick="RefreshProductsAsync">
                 @T("RefreshList")
             </button>
         </div>
@@ -97,7 +102,8 @@
                         ? T("CreateFirstProduct")
                         : T("TryDifferentSearch"))
                 </p>
-                @if (string.IsNullOrWhiteSpace(_searchTerm))
+                @if (string.IsNullOrWhiteSpace(_searchTerm) &&
+                    AuthenticationService.IsManager)
                 {
                     <button class="primary-button"
                             type="button"
@@ -132,11 +138,24 @@
                             <tr @key="product.Id">
                                 <td>
                                     <div class="product-cell">
-                                        <span class="product-avatar">
-                                            @GetInitial(product.Name)
+                                        <span class="product-avatar product-avatar-media">
+                                            @if (!string.IsNullOrWhiteSpace(product.ImagePath))
+                                            {
+                                                <img src="@product.ImagePath"
+                                                     alt=""
+                                                     loading="lazy" />
+                                            }
+                                            else
+                                            {
+                                                @GetInitial(product.Name)
+                                            }
                                         </span>
                                         <div>
                                             <strong>@product.Name</strong>
+                                            @if (!string.IsNullOrWhiteSpace(product.Category))
+                                            {
+                                                <small>@product.Category</small>
+                                            }
                                             @if (!string.IsNullOrWhiteSpace(product.Description))
                                             {
                                                 <small>@product.Description</small>
@@ -168,27 +187,30 @@
                                     </span>
                                 </td>
                                 <td>
-                                    <div class="row-actions">
-                                        <button class="table-action"
-                                                type="button"
-                                                title="@T("EditProductTitle")"
-                                                @onclick="() => OpenEditModal(product)">
-                                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                                <path d="M12 20h9" />
-                                                <path d="m16.5 3.5 4 4L8 20l-5 1 1-5L16.5 3.5Z" />
-                                            </svg>
-                                            @T("Edit")
-                                        </button>
-                                        <button class="table-action danger-action"
-                                                type="button"
-                                                title="@T("DeleteProductTitle")"
-                                                @onclick="() => OpenDeleteModal(product)">
-                                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                                <path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 10v7M14 10v7" />
-                                            </svg>
-                                            @T("Delete")
-                                        </button>
-                                    </div>
+                                    @if (AuthenticationService.IsManager)
+                                    {
+                                        <div class="row-actions">
+                                            <button class="table-action"
+                                                    type="button"
+                                                    title="@T("EditProductTitle")"
+                                                    @onclick="() => OpenEditModal(product)">
+                                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M12 20h9" />
+                                                    <path d="m16.5 3.5 4 4L8 20l-5 1 1-5L16.5 3.5Z" />
+                                                </svg>
+                                                @T("Edit")
+                                            </button>
+                                            <button class="table-action danger-action"
+                                                    type="button"
+                                                    title="@T("DeleteProductTitle")"
+                                                    @onclick="() => OpenDeleteModal(product)">
+                                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 10v7M14 10v7" />
+                                                </svg>
+                                                @T("Delete")
+                                            </button>
+                                        </div>
+                                    }
                                 </td>
                             </tr>
                         }
@@ -283,9 +305,11 @@
                     <div class="field-group">
                         <label for="purchase-price">@T("PurchasePrice")</label>
                         <input id="purchase-price"
-                               class="form-control-erp"
-                               type="number"
-                               min="0"
+                                class="form-control-erp"
+                                type="number"
+                                inputmode="decimal"
+                                pattern="[0-9]*([.][0-9]*)?"
+                                min="0"
                                step="0.01"
                                value="@FormatInput(_productForm.PurchasePrice)"
                                @oninput="UpdatePurchasePrice" />
@@ -294,9 +318,11 @@
                     <div class="field-group">
                         <label for="retail-price">@T("RetailPrice")</label>
                         <input id="retail-price"
-                               class="form-control-erp"
-                               type="number"
-                               min="0"
+                                class="form-control-erp"
+                                type="number"
+                                inputmode="decimal"
+                                pattern="[0-9]*([.][0-9]*)?"
+                                min="0"
                                step="0.01"
                                value="@FormatInput(_productForm.RetailPrice)"
                                @oninput="UpdateRetailPrice" />
@@ -305,9 +331,11 @@
                     <div class="field-group">
                         <label for="product-markup">@T("DefaultMarkup")</label>
                         <input id="product-markup"
-                               class="form-control-erp"
-                               type="number"
-                               min="0"
+                                class="form-control-erp"
+                                type="number"
+                                inputmode="decimal"
+                                pattern="[0-9]*([.][0-9]*)?"
+                                min="0"
                                step="0.1"
                                value="@FormatInput(_productForm.MarkupPercentage)"
                                @oninput="UpdateMarkup" />
@@ -329,6 +357,8 @@
                         <label for="wholesale-price">@T("WholesalePrice")</label>
                         <InputNumber id="wholesale-price"
                                      class="form-control-erp"
+                                     inputmode="decimal"
+                                     pattern="[0-9]*([.][0-9]*)?"
                                      min="0"
                                      step="0.01"
                                      @bind-Value="_productForm.WholesalePrice" />
@@ -338,6 +368,8 @@
                         <label for="partner-price">@T("PartnerPrice")</label>
                         <InputNumber id="partner-price"
                                      class="form-control-erp"
+                                     inputmode="decimal"
+                                     pattern="[0-9]*([.][0-9]*)?"
                                      min="0"
                                      step="0.01"
                                      @bind-Value="_productForm.PartnerPrice" />
@@ -380,6 +412,8 @@
                             <label for="initial-stock">@T("InitialStock")</label>
                             <InputNumber id="initial-stock"
                                          class="form-control-erp"
+                                         inputmode="decimal"
+                                         pattern="[0-9]*([.][0-9]*)?"
                                          min="0"
                                          step="0.01"
                                          @bind-Value="_productForm.InitialStock" />
@@ -389,6 +423,8 @@
                             <label for="reorder-point">@T("ReorderPoint")</label>
                             <InputNumber id="reorder-point"
                                          class="form-control-erp"
+                                         inputmode="decimal"
+                                         pattern="[0-9]*([.][0-9]*)?"
                                          min="0"
                                          step="0.01"
                                          @bind-Value="_productForm.InitialReorderPoint" />
@@ -523,6 +559,7 @@
     private const int PageSize = 50;
     private int _totalCount;
     private int _totalPages;
+    private CancellationTokenSource? _searchDebounce;
 
     private List<Product> FilteredProducts => _products;
 
@@ -538,17 +575,36 @@
         _searchTerm = SearchQuery?.Trim() ?? string.Empty;
     }
 
-    private async Task LoadProductsAsync()
+    private Task LoadProductsAsync()
+    {
+        return LoadProductsAsync(forceRefresh: false);
+    }
+
+    private Task RefreshProductsAsync()
+    {
+        return LoadProductsAsync(forceRefresh: true);
+    }
+
+    private async Task LoadProductsAsync(bool forceRefresh)
     {
         _isLoading = true;
         _errorMessage = null;
 
         try
         {
-            var page = await ProductRepository.GetPagedAsync(
-                _searchTerm,
-                _pageIndex,
-                PageSize);
+            var normalizedSearch = _searchTerm
+                .Trim()
+                .ToUpperInvariant();
+            var cacheKey =
+                $"inventory:page:{_pageIndex}:{normalizedSearch}";
+            var page = await UiStateCache.GetOrCreateAsync(
+                cacheKey,
+                () => ProductRepository.GetPagedAsync(
+                    _searchTerm,
+                    _pageIndex,
+                    PageSize),
+                TimeSpan.FromSeconds(30),
+                forceRefresh);
             _products.Clear();
             _products.AddRange(page.Items);
             _totalCount = page.TotalCount;
@@ -576,7 +632,24 @@
         _searchTerm = eventArgs.Value?.ToString()?.Trim() ??
             string.Empty;
         _pageIndex = 1;
-        await LoadProductsAsync();
+
+        _searchDebounce?.Cancel();
+        _searchDebounce?.Dispose();
+        _searchDebounce = new CancellationTokenSource();
+        var cancellationToken = _searchDebounce.Token;
+
+        try
+        {
+            await Task.Delay(250, cancellationToken);
+
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                await LoadProductsAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private async Task PreviousPageAsync()
@@ -641,6 +714,8 @@
             Name = product.Name,
             Sku = product.Sku,
             Description = product.Description,
+            Category = product.Category,
+            ImagePath = product.ImagePath,
             PurchasePrice = product.PurchasePrice,
             RetailPrice = product.RetailPrice,
             SuggestedRetailPrice = PricingService.SuggestPrice(
@@ -712,8 +787,9 @@
                     updatedProduct.Name);
             }
 
+            InvalidateInventoryCaches();
             _isProductModalOpen = false;
-            await LoadProductsAsync();
+            await LoadProductsAsync(forceRefresh: true);
         }
         catch (Exception exception)
         {
@@ -758,7 +834,8 @@
             _successMessage = string.Format(
                 T("ProductRemoved"),
                 productName);
-            await LoadProductsAsync();
+            InvalidateInventoryCaches();
+            await LoadProductsAsync(forceRefresh: true);
         }
         catch (Exception exception)
         {
@@ -778,6 +855,14 @@
             _productForm.Description)
             ? null
             : _productForm.Description.Trim();
+        product.Category = string.IsNullOrWhiteSpace(
+            _productForm.Category)
+            ? string.Empty
+            : _productForm.Category.Trim();
+        product.ImagePath = string.IsNullOrWhiteSpace(
+            _productForm.ImagePath)
+            ? null
+            : _productForm.ImagePath.Trim();
         product.PurchasePrice = _productForm.PurchasePrice;
         product.RetailPrice = _productForm.RetailPrice;
         product.WholesalePrice = _productForm.WholesalePrice;
@@ -803,6 +888,8 @@
             Name = source.Name,
             Sku = source.Sku,
             Description = source.Description,
+            Category = source.Category,
+            ImagePath = source.ImagePath,
             PurchasePrice = source.PurchasePrice,
             RetailPrice = source.RetailPrice,
             WholesalePrice = source.WholesalePrice,
@@ -847,6 +934,21 @@
         _errorMessage = null;
         _successMessage = null;
         _modalErrorMessage = null;
+    }
+
+    private void InvalidateInventoryCaches()
+    {
+        UiStateCache.InvalidateByPrefix("inventory:");
+        UiStateCache.InvalidateByPrefix("catalog:");
+        UiStateCache.InvalidateByPrefix("dashboard:");
+        UiStateCache.InvalidateByPrefix("reports:");
+    }
+
+    public override void Dispose()
+    {
+        _searchDebounce?.Cancel();
+        _searchDebounce?.Dispose();
+        base.Dispose();
     }
 
     private void UpdatePurchasePrice(ChangeEventArgs eventArgs)
@@ -1009,6 +1111,12 @@
 
         [StringLength(1000)]
         public string? Description { get; set; }
+
+        [StringLength(100)]
+        public string Category { get; set; } = string.Empty;
+
+        [StringLength(300)]
+        public string? ImagePath { get; set; }
 
         [Range(typeof(decimal), "0", "79228162514264337593543950335")]
         public decimal PurchasePrice { get; set; }

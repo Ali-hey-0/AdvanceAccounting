@@ -1,0 +1,141 @@
+@inherits LocalizedComponentBase
+@inject IUserService UserService
+@inject ISalesAnalyticsService SalesAnalyticsService
+
+<section class="panel attendance-panel">
+    <div class="panel-heading">
+        <div>
+            <p class="panel-title">@T("AttendanceOverview")</p>
+            <p class="panel-subtitle">@T("AttendanceSubtitle")</p>
+        </div>
+    </div>
+
+    @if (_isLoading)
+    {
+        <div class="loading-state">
+            <span class="spinner"></span>
+            <p>@T("LoadingStaff")</p>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-error" role="alert">
+            <span>@_errorMessage</span>
+        </div>
+    }
+    else if (_rows.Count == 0)
+    {
+        <div class="empty-state report-empty-state">
+            <p class="empty-title">@T("NoAttendanceRecords")</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-shell attendance-table-shell">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>@T("FullName")</th>
+                        <th>@T("Date")</th>
+                        <th>@T("LoginTime")</th>
+                        <th>@T("LogoutTime")</th>
+                        <th>@T("WorkingHours")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var log in _rows)
+                    {
+                        <tr @key="log.Id">
+                            <td><strong>@log.User.FullName</strong></td>
+                            <td>
+                                @DateText(log.LoginTime.ToLocalTime())
+                            </td>
+                            <td>
+                                @DateText(
+                                    log.LoginTime.ToLocalTime(),
+                                    "yyyy/MM/dd HH:mm")
+                            </td>
+                            <td>
+                                @(log.LogoutTime.HasValue
+                                    ? DateText(
+                                        log.LogoutTime.Value.ToLocalTime(),
+                                        "yyyy/MM/dd HH:mm")
+                                    : T("OpenSession"))
+                            </td>
+                            <td>@Number(GetWorkingHours(log), "N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public DateTime StartDate { get; set; }
+
+    [Parameter]
+    public DateTime EndDate { get; set; }
+
+    private readonly List<AttendanceLog> _rows = [];
+    private DateTime _loadedStart;
+    private DateTime _loadedEnd;
+    private bool _isLoading = true;
+    private string? _errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedStart == StartDate &&
+            _loadedEnd == EndDate)
+        {
+            return;
+        }
+
+        _loadedStart = StartDate;
+        _loadedEnd = EndDate;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+        _rows.Clear();
+
+        try
+        {
+            var users = await UserService.GetSalespersonsAsync();
+            var historyTasks = users.Select(user =>
+                SalesAnalyticsService.GetUserAttendanceHistoryAsync(
+                    user.Id,
+                    StartDate,
+                    EndDate));
+            var histories = await Task.WhenAll(historyTasks);
+
+            _rows.AddRange(histories
+                .SelectMany(items => items)
+                .OrderByDescending(log => log.LoginTime));
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private static double GetWorkingHours(AttendanceLog log)
+    {
+        if (log.LogoutTime.HasValue)
+        {
+            return log.TotalWorkingHours;
+        }
+
+        return Math.Max(
+            0d,
+            (DateTime.UtcNow - log.LoginTime).TotalHours);
+    }
+}

@@ -1,0 +1,61 @@
+<div class="skeleton-table"
+     role="status"
+     aria-busy="true"
+     aria-label="@AriaLabel">
+    @if (ShowHeader)
+    {
+        <div class="skeleton-table-row skeleton-table-header"
+             style="@GetGridStyle()">
+            @for (var column = 0; column < SafeColumns; column++)
+            {
+                <span class="skeleton-wave"
+                      @key="column"></span>
+            }
+        </div>
+    }
+
+    @for (var row = 0; row < SafeRows; row++)
+    {
+        <div class="skeleton-table-row"
+             style="@GetGridStyle()"
+             @key="row">
+            @for (var column = 0; column < SafeColumns; column++)
+            {
+                <span class="@GetCellClass(column)"
+                      @key="column"></span>
+            }
+        </div>
+    }
+
+    <span class="sr-only">@AriaLabel</span>
+</div>
+
+@code {
+    [Parameter]
+    public int Rows { get; set; } = 5;
+
+    [Parameter]
+    public int Columns { get; set; } = 5;
+
+    [Parameter]
+    public bool ShowHeader { get; set; } = true;
+
+    [Parameter]
+    public string AriaLabel { get; set; } = "Loading table data";
+
+    private int SafeRows => Math.Clamp(Rows, 1, 20);
+
+    private int SafeColumns => Math.Clamp(Columns, 1, 12);
+
+    private string GetGridStyle()
+    {
+        return $"grid-template-columns: repeat({SafeColumns}, minmax(0, 1fr));";
+    }
+
+    private static string GetCellClass(int column)
+    {
+        return column == 0
+            ? "skeleton-wave skeleton-wave-emphasis"
+            : "skeleton-wave";
+    }
+}

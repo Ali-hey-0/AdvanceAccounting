@@ -1,0 +1,178 @@
+@inherits LocalizedComponentBase
+@inject IAuthenticationService AuthenticationService
+@inject IUserService UserService
+@inject StartupState StartupState
+
+<section class="auth-card" aria-labelledby="auth-title">
+    <div class="auth-brand">
+        <div class="brand-mark">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 4h14v16H5z" />
+                <path d="M8 8h8M8 12h3M8 16h3M14 12h2M14 16h2" />
+            </svg>
+        </div>
+        <div>
+            <p class="eyebrow">@T("SecureWorkspace")</p>
+            <h1 id="auth-title" class="auth-title">
+                @(_isFirstRun ? T("FirstManagerSetup") : T("SignIn"))
+            </h1>
+        </div>
+    </div>
+
+    <p class="auth-subtitle">
+        @(_isFirstRun ? T("FirstManagerHelp") : T("LoginSubtitle"))
+    </p>
+
+    @if (StartupState.HasDatabaseError)
+    {
+        <div class="alert alert-error" role="alert">
+            <strong>@T("StartupRecoveryTitle")</strong>
+            <span>@T("RecoveryMode")</span>
+            @if (!string.IsNullOrWhiteSpace(
+                    StartupState.DiagnosticLogPath))
+            {
+                <code>@StartupState.DiagnosticLogPath</code>
+            }
+        </div>
+    }
+    else
+    {
+        <EditForm Model="_form" OnValidSubmit="SubmitAsync">
+            <DataAnnotationsValidator />
+
+            <div class="auth-form">
+                @if (_isFirstRun)
+                {
+                    <div class="field-group">
+                        <label for="auth-full-name">@T("FullName")</label>
+                        <InputText id="auth-full-name"
+                                   class="form-control-erp"
+                                   autocomplete="name"
+                                   @bind-Value="_form.FullName" />
+                    </div>
+                }
+
+                <div class="field-group">
+                    <label for="auth-username">@T("Username")</label>
+                    <InputText id="auth-username"
+                               class="form-control-erp"
+                               autocomplete="username"
+                               @bind-Value="_form.Username" />
+                </div>
+
+                <div class="field-group">
+                    <label for="auth-password">@T("Password")</label>
+                    <InputText id="auth-password"
+                               class="form-control-erp"
+                               type="password"
+                               autocomplete="@(_isFirstRun
+                                   ? "new-password"
+                                   : "current-password")"
+                               @bind-Value="_form.Password" />
+                    <small class="field-help">@T("PasswordPolicy")</small>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_errorMessage))
+                {
+                    <div class="alert alert-error" role="alert">
+                        <span>@_errorMessage</span>
+                    </div>
+                }
+
+                <button class="primary-button auth-submit"
+                        type="submit"
+                        disabled="@_isSubmitting">
+                    @(_isSubmitting
+                        ? T("Loading")
+                        : _isFirstRun
+                            ? T("CreateManager")
+                            : T("SignIn"))
+                </button>
+            </div>
+        </EditForm>
+    }
+</section>
+
+@code {
+    private readonly LoginForm _form = new();
+    private bool _isFirstRun;
+    private bool _isSubmitting;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        if (StartupState.HasDatabaseError)
+        {
+            return;
+        }
+
+        try
+        {
+            _isFirstRun = !await UserService.HasAnyUsersAsync();
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_isSubmitting)
+        {
+            return;
+        }
+
+        _isSubmitting = true;
+        _errorMessage = null;
+
+        try
+        {
+            if (_isFirstRun)
+            {
+                var created = await UserService.CreateInitialManagerAsync(
+                    new AppUser
+                    {
+                        Username = _form.Username,
+                        FullName = _form.FullName
+                    },
+                    _form.Password);
+
+                if (!created)
+                {
+                    _isFirstRun = false;
+                    _errorMessage = T("UsernameExists");
+                    return;
+                }
+            }
+
+            var signedIn = await AuthenticationService.LoginAsync(
+                _form.Username,
+                _form.Password);
+
+            if (!signedIn)
+            {
+                _errorMessage = T("InvalidCredentials");
+            }
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private sealed class LoginForm
+    {
+        public string FullName { get; set; } = string.Empty;
+
+        public string Username { get; set; } = string.Empty;
+
+        public string Password { get; set; } = string.Empty;
+    }
+}
