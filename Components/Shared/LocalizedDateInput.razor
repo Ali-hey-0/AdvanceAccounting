@@ -2,12 +2,10 @@
 
 <input id="@Id"
        class="@GetCssClass()"
-       type="@InputType"
+       type="date"
        value="@DisplayValue"
        min="@MinimumValue"
        max="@MaximumValue"
-       inputmode="@InputMode"
-       pattern="@Pattern"
        autocomplete="off"
        aria-invalid="@_hasParseError"
        title="@Title"
@@ -34,36 +32,20 @@
     [Parameter]
     public DateTime? Max { get; set; }
 
-    private bool UsesJalaliTextInput =>
-        LanguageService.CurrentLanguage == "fa" ||
-        string.Equals(
-            LanguageService.CalendarType,
-            "Jalali",
-            StringComparison.OrdinalIgnoreCase);
-
-    private string InputType =>
-        UsesJalaliTextInput ? "text" : "date";
-
-    private string InputMode =>
-        UsesJalaliTextInput ? "numeric" : "none";
-
-    private string? Pattern =>
-        UsesJalaliTextInput
-            ? "[0-9۰-۹]{4}/[0-9۰-۹]{1,2}/[0-9۰-۹]{1,2}"
-            : null;
-
     private string DisplayValue =>
-        LanguageService.FormatDateInput(Value);
+        Value.ToString(
+            "yyyy-MM-dd",
+            System.Globalization.CultureInfo.InvariantCulture);
 
     private string? MinimumValue =>
-        UsesJalaliTextInput || !Min.HasValue
+        !Min.HasValue
             ? null
             : Min.Value.ToString(
                 "yyyy-MM-dd",
                 System.Globalization.CultureInfo.InvariantCulture);
 
     private string? MaximumValue =>
-        UsesJalaliTextInput || !Max.HasValue
+        !Max.HasValue
             ? null
             : Max.Value.ToString(
                 "yyyy-MM-dd",
@@ -72,9 +54,7 @@
     private string Title =>
         _hasParseError
             ? T("InvalidLocalizedDate")
-            : UsesJalaliTextInput
-                ? T("JalaliDateInputHint")
-                : string.Empty;
+            : LanguageService.FormatDate(Value);
 
     protected override void OnParametersSet()
     {

@@ -12,6 +12,8 @@ public interface IAuthenticationService
 
     bool IsManager { get; }
 
+    bool IsAdministrator { get; }
+
     Task<bool> LoginAsync(
         string username,
         string plainPassword,
@@ -23,4 +25,6 @@ public interface IAuthenticationService
     AppUser RequireAuthenticatedUser();
 
     AppUser RequireManager();
+
+    AppUser RequireAdministrator();
 }

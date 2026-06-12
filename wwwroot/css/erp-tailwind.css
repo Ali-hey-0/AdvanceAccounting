@@ -101,9 +101,10 @@ body {
 #app {
     width: 100%;
     height: 100%;
+    min-height: 0;
     margin: 0;
     padding: 0;
-    overflow: auto;
+    overflow: hidden;
     background: var(--app-bg);
 }
 
@@ -267,7 +268,12 @@ svg {
 }
 
 .app-content {
+    display: flex;
+    height: 100%;
+    min-height: 0;
     min-width: 0;
+    flex-direction: column;
+    overflow: hidden;
     background: var(--app-bg);
     color: var(--app-text);
     transition:
@@ -521,6 +527,8 @@ svg {
 
 .sidebar-dock-button {
     display: none;
+    position: relative;
+    z-index: 1;
     width: 2.15rem;
     height: 2.15rem;
     flex: 0 0 auto;
@@ -1749,7 +1757,10 @@ svg {
 }
 
 .product-search-panel {
+    position: relative;
+    z-index: 120;
     overflow: visible;
+    isolation: isolate;
 }
 
 .product-search-body {
@@ -1766,7 +1777,7 @@ svg {
     top: calc(100% - 0.7rem);
     right: 1.2rem;
     left: 1.2rem;
-    z-index: 25;
+    z-index: 500;
     max-height: 22rem;
     overflow-y: auto;
     border: 1px solid var(--slate-200);
@@ -5128,5 +5139,914 @@ a:active,
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
+    }
+}
+
+/* Refactoring pass: bounded desktop viewport and compact controls */
+.erp-root {
+    min-height: 0;
+    overflow: hidden;
+}
+
+.erp-shell {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.app-header {
+    flex: 0 0 auto;
+}
+
+.page-content {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding-bottom: max(
+        2.5rem,
+        calc(1rem + env(safe-area-inset-bottom)));
+}
+
+.primary-button,
+.secondary-button,
+.danger-button {
+    width: auto;
+    max-width: 100%;
+    min-height: 2.35rem;
+    max-height: 3rem;
+    padding: 0.5rem 0.85rem;
+    overflow: hidden;
+    font-size: 0.78rem;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+}
+
+.bounded-button {
+    width: fit-content;
+    min-width: 7rem;
+}
+
+.form-control-erp,
+.search-box input,
+.table-number-input {
+    min-height: 2.4rem;
+    max-height: 2.75rem;
+    padding-block: 0.45rem;
+    font-size: 0.8rem;
+}
+
+textarea.form-control-erp {
+    max-height: none;
+}
+
+.compact-settings-panel {
+    padding: 1rem;
+}
+
+.settings-control-grid {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1fr);
+    gap: 1rem;
+    align-items: end;
+}
+
+.compact-control {
+    height: 2.4rem;
+}
+
+.exchange-rate-input {
+    display: grid;
+    grid-template-columns: auto minmax(8rem, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.exchange-rate-input > span,
+.exchange-rate-input > small {
+    color: var(--app-muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.regional-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.regional-summary > span {
+    display: grid;
+    gap: 0.2rem;
+    min-height: 2.4rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: 0.65rem;
+    background: var(--app-surface-elevated);
+}
+
+.regional-summary small {
+    color: var(--app-muted);
+    font-size: 0.62rem;
+}
+
+.regional-summary strong {
+    color: var(--app-text);
+    font-size: 0.74rem;
+}
+
+.theme-dropdown-layout {
+    display: grid;
+    grid-template-columns: minmax(12rem, 28rem) auto;
+    gap: 1rem;
+    align-items: end;
+}
+
+.theme-inline-preview {
+    display: flex;
+    height: 2.4rem;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--app-border);
+    border-radius: 0.7rem;
+    background: var(--app-surface);
+}
+
+.theme-inline-preview span {
+    width: 1.2rem;
+    height: 1.2rem;
+    border: 1px solid color-mix(
+        in srgb,
+        var(--app-border) 72%,
+        transparent);
+    border-radius: 999px;
+}
+
+.settings-card {
+    padding: 1rem;
+}
+
+.settings-card > p {
+    margin-bottom: 0.85rem;
+}
+
+.settings-icon {
+    width: 2.25rem;
+    height: 2.25rem;
+}
+
+.window-action-grid {
+    gap: 0.5rem;
+}
+
+.settings-action,
+.checkout-button,
+.auth-submit,
+.license-renewal-submit {
+    width: 100%;
+}
+
+.settings-action {
+    max-width: 20rem;
+}
+
+.report-export-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.report-export-actions > span {
+    color: var(--app-muted);
+    font-size: 0.7rem;
+    font-weight: 800;
+}
+
+.protected-storage-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2rem;
+    padding: 0.35rem 0.65rem;
+    color: var(--emerald-600);
+    border: 1px solid color-mix(
+        in srgb,
+        var(--emerald-500) 26%,
+        var(--app-border));
+    border-radius: 999px;
+    background: color-mix(
+        in srgb,
+        var(--emerald-50) 72%,
+        var(--app-surface));
+    font-size: 0.7rem;
+    font-weight: 800;
+}
+
+.protected-storage-badge svg,
+.license-file-button svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.license-file-button {
+    width: fit-content;
+}
+
+.profile-menu {
+    position: relative;
+    z-index: 260;
+    flex: 0 0 auto;
+}
+
+.profile-menu-trigger {
+    display: flex;
+    min-width: 0;
+    max-width: 16rem;
+    min-height: 2.45rem;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.3rem 0.55rem;
+    color: var(--app-text);
+    border: 1px solid var(--app-border);
+    border-radius: 0.75rem;
+    background: var(--app-surface);
+    box-shadow: var(--shadow-sm);
+}
+
+.profile-menu-trigger > svg {
+    width: 0.85rem;
+    height: 0.85rem;
+    flex: 0 0 auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+}
+
+.profile-avatar {
+    display: inline-flex;
+    width: 1.8rem;
+    height: 1.8rem;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    color: var(--app-on-primary);
+    border-radius: 999px;
+    background: var(--app-primary);
+    font-size: 0.66rem;
+    font-weight: 900;
+}
+
+.profile-avatar-large {
+    width: 2.35rem;
+    height: 2.35rem;
+    font-size: 0.78rem;
+}
+
+.profile-trigger-copy {
+    display: grid;
+    min-width: 0;
+    text-align: start;
+}
+
+.profile-trigger-copy strong,
+.profile-trigger-copy small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.profile-trigger-copy strong {
+    font-size: 0.72rem;
+}
+
+.profile-trigger-copy small {
+    color: var(--app-muted);
+    font-size: 0.6rem;
+}
+
+.profile-popover {
+    position: absolute;
+    top: calc(100% + 0.55rem);
+    right: 0;
+    z-index: 280;
+    width: min(19rem, calc(100vw - 2rem));
+    overflow: visible;
+    color: var(--app-text);
+    border: 1px solid var(--app-border);
+    border-radius: 0.9rem;
+    background: var(--app-surface);
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.2);
+}
+
+[dir="rtl"] .profile-popover {
+    right: auto;
+    left: 0;
+}
+
+.profile-popover-header {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.85rem;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.profile-popover-header > div {
+    display: grid;
+    min-width: 0;
+    gap: 0.15rem;
+}
+
+.profile-popover-header strong,
+.profile-popover-header small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.profile-popover-header strong {
+    font-size: 0.76rem;
+}
+
+.profile-popover-header small,
+.profile-section-label {
+    color: var(--app-muted);
+    font-size: 0.64rem;
+}
+
+.profile-popover-section {
+    display: grid;
+    gap: 0.45rem;
+    padding: 0.75rem 0.85rem;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.profile-popover .language-dropdown,
+.profile-popover .language-dropdown-trigger {
+    width: 100%;
+}
+
+.profile-popover .language-dropdown-trigger {
+    justify-content: space-between;
+}
+
+.profile-popover .language-dropdown-name {
+    display: inline;
+}
+
+.profile-popover .language-dropdown-panel {
+    right: 0;
+    left: auto;
+    width: 100%;
+}
+
+[dir="rtl"] .profile-popover .language-dropdown-panel {
+    right: auto;
+    left: 0;
+}
+
+.profile-popover-actions {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.5rem;
+}
+
+.profile-popover-actions button,
+.profile-popover-actions a {
+    display: flex;
+    width: 100%;
+    min-height: 2.25rem;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 0.65rem;
+    color: var(--app-text);
+    border: 0;
+    border-radius: 0.6rem;
+    background: transparent;
+    font-size: 0.72rem;
+    font-weight: 750;
+    text-align: start;
+    text-decoration: none;
+}
+
+.profile-popover-actions button:hover,
+.profile-popover-actions a:hover {
+    background: var(--app-surface-elevated);
+}
+
+.profile-popover-actions svg {
+    width: 1rem;
+    height: 1rem;
+    flex: 0 0 auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.profile-popover-actions .profile-logout-action {
+    color: var(--red-600);
+}
+
+.invoice-lines-panel {
+    position: relative;
+    z-index: 1;
+}
+
+.checkout-panel {
+    z-index: 2;
+}
+
+@media (min-width: 960px) {
+    .settings-control-grid {
+        grid-template-columns:
+            minmax(12rem, 0.8fr)
+            minmax(18rem, 1.35fr)
+            minmax(14rem, 0.9fr)
+            auto;
+    }
+}
+
+@media (max-width: 720px) {
+    .page-content {
+        padding-right: 0.75rem;
+        padding-left: 0.75rem;
+    }
+
+    .profile-trigger-copy {
+        display: none;
+    }
+
+    .profile-menu-trigger {
+        padding-inline: 0.35rem;
+    }
+
+    .theme-dropdown-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .theme-inline-preview {
+        width: fit-content;
+    }
+
+    .exchange-rate-input {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .exchange-rate-input > span,
+    .exchange-rate-input > small {
+        white-space: normal;
+    }
+
+    .report-export-actions {
+        justify-content: flex-start;
+    }
+}
+
+/* Round 2: currency exchange, licensing guidance, attendance totals */
+.currency-exchange-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+}
+
+.currency-exchange-card {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1rem;
+    border: 1px solid var(--app-border);
+    border-radius: 1rem;
+    background:
+        linear-gradient(
+            145deg,
+            color-mix(in srgb, var(--app-surface) 96%, transparent),
+            color-mix(in srgb, var(--app-surface-elevated) 72%, transparent));
+    box-shadow: var(--shadow-sm);
+}
+
+.currency-target-card {
+    border-color: color-mix(
+        in srgb,
+        var(--app-primary) 24%,
+        var(--app-border));
+}
+
+.currency-box-heading {
+    display: flex;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+
+.currency-box-heading > div {
+    min-width: 0;
+}
+
+.currency-box-heading h3,
+.currency-box-heading p {
+    margin: 0;
+}
+
+.currency-box-heading h3 {
+    color: var(--app-text);
+    font-size: 0.92rem;
+    font-weight: 850;
+    line-height: 1.5;
+}
+
+.currency-box-heading p {
+    margin-top: 0.25rem;
+    color: var(--app-muted);
+    font-size: 0.7rem;
+    line-height: 1.7;
+}
+
+.currency-box-index {
+    display: inline-flex;
+    width: 1.75rem;
+    height: 1.75rem;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    color: var(--app-on-primary);
+    border-radius: 999px;
+    background: var(--app-primary);
+    font-size: 0.7rem;
+    font-weight: 900;
+}
+
+.currency-select-field {
+    min-width: 0;
+}
+
+.currency-select-control {
+    height: 2.75rem;
+    max-height: 2.75rem;
+    padding-inline: 0.8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.currency-identity {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0.8rem;
+    border-radius: 0.8rem;
+    background: var(--app-surface-elevated);
+}
+
+.currency-symbol-mark {
+    display: inline-flex;
+    min-width: 2.4rem;
+    height: 2.4rem;
+    align-items: center;
+    justify-content: center;
+    padding-inline: 0.45rem;
+    color: var(--app-on-primary);
+    border-radius: 0.7rem;
+    background: var(--app-primary);
+    font-size: 0.78rem;
+    font-weight: 900;
+    white-space: nowrap;
+}
+
+.currency-identity > div {
+    display: grid;
+    min-width: 0;
+}
+
+.currency-identity strong {
+    color: var(--app-text);
+    font-size: 0.82rem;
+}
+
+.currency-identity small {
+    overflow: hidden;
+    color: var(--app-muted);
+    font-size: 0.66rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.currency-calendar-chip {
+    padding: 0.3rem 0.55rem;
+    color: var(--app-accent-text);
+    border-radius: 999px;
+    background: var(--app-primary-soft);
+    font-size: 0.64rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.accounting-base-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    color: var(--app-muted);
+    border: 1px dashed color-mix(
+        in srgb,
+        var(--app-primary) 28%,
+        var(--app-border));
+    border-radius: 0.75rem;
+    background: color-mix(
+        in srgb,
+        var(--app-primary-soft) 42%,
+        var(--app-surface));
+    font-size: 0.7rem;
+    font-weight: 750;
+}
+
+.accounting-base-note strong {
+    color: var(--app-text);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.currency-equation {
+    display: grid;
+    grid-template-columns: auto auto minmax(7rem, 1fr) auto;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+    padding: 0.75rem;
+    border: 1px solid var(--app-border);
+    border-radius: 0.85rem;
+    background: var(--app-surface);
+}
+
+.currency-equation-token,
+.currency-equation-unit {
+    color: var(--app-text);
+    font-size: 0.72rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.currency-equation-sign {
+    color: var(--app-muted);
+    font-size: 1rem;
+    font-weight: 900;
+}
+
+.currency-rate-control {
+    width: 100%;
+    min-width: 0;
+    height: 2.5rem;
+    direction: ltr;
+    text-align: center;
+    font-size: clamp(0.92rem, 2vw, 1.08rem);
+    font-weight: 850;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.025em;
+}
+
+.currency-rate-control:disabled {
+    cursor: not-allowed;
+    opacity: 0.72;
+}
+
+.currency-rate-readable {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.75rem 0.8rem;
+    border: 1px solid color-mix(
+        in srgb,
+        var(--emerald-500) 28%,
+        var(--app-border));
+    border-radius: 0.8rem;
+    background: color-mix(
+        in srgb,
+        var(--emerald-500) 8%,
+        var(--app-surface));
+}
+
+.currency-rate-readable span {
+    color: var(--app-muted);
+    font-size: 0.66rem;
+    font-weight: 750;
+}
+
+.currency-rate-readable strong {
+    color: color-mix(
+        in srgb,
+        var(--emerald-500) 76%,
+        var(--app-text));
+    font-size: 0.82rem;
+    font-weight: 900;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.currency-preview-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+}
+
+.currency-preview {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+    padding: 0.8rem;
+    border-radius: 0.8rem;
+    background: color-mix(
+        in srgb,
+        var(--app-primary-soft) 78%,
+        var(--app-surface));
+}
+
+.currency-preview span {
+    color: var(--app-muted);
+    font-size: 0.65rem;
+    font-weight: 750;
+}
+
+.currency-preview strong {
+    overflow-wrap: anywhere;
+    color: var(--app-accent-text);
+    font-size: clamp(0.82rem, 2vw, 1.05rem);
+    font-variant-numeric: tabular-nums;
+    font-weight: 900;
+    line-height: 1.5;
+}
+
+.currency-target-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: auto;
+}
+
+.currency-target-actions .field-help {
+    min-width: 12rem;
+    flex: 1 1 18rem;
+    margin: 0;
+}
+
+.license-fingerprint-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    margin-top: 0.65rem;
+    padding: 0.7rem 0.8rem;
+    color: color-mix(
+        in srgb,
+        var(--amber-600) 82%,
+        var(--app-text));
+    border: 1px solid color-mix(
+        in srgb,
+        var(--amber-500) 34%,
+        var(--app-border));
+    border-radius: 0.75rem;
+    background: color-mix(
+        in srgb,
+        var(--amber-50) 78%,
+        var(--app-surface));
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1.75;
+}
+
+.license-fingerprint-notice svg {
+    width: 1rem;
+    height: 1rem;
+    flex: 0 0 auto;
+    margin-top: 0.2rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.attendance-total-metric {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0 1rem 1rem;
+    padding: 0.85rem 1rem;
+    color: var(--app-text);
+    border: 1px solid color-mix(
+        in srgb,
+        var(--app-primary) 28%,
+        var(--app-border));
+    border-radius: 0.85rem;
+    background: color-mix(
+        in srgb,
+        var(--app-primary-soft) 72%,
+        var(--app-surface));
+}
+
+.attendance-total-metric > span {
+    color: var(--app-muted);
+    font-size: 0.75rem;
+    font-weight: 800;
+}
+
+.attendance-total-metric > strong {
+    color: var(--app-accent-text);
+    font-size: clamp(1.05rem, 2.5vw, 1.45rem);
+    font-weight: 950;
+    white-space: nowrap;
+}
+
+.attendance-total-metric small {
+    font-size: 0.68em;
+    font-weight: 800;
+}
+
+@media (min-width: 860px) {
+    .currency-exchange-layout {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: stretch;
+    }
+
+    .currency-preview-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 560px) {
+    .currency-equation {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .currency-rate-control {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+
+    .currency-equation-unit {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        text-align: center;
+        white-space: normal;
+    }
+
+    .currency-target-actions {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .currency-target-actions .primary-button {
+        width: 100%;
+    }
+
+    .attendance-total-metric {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
+/* Keep the native drag surface away from the dockable sidebar controls. */
+@media (min-width: 1024px) {
+    .window-chrome-drag {
+        width: auto;
+        flex: 1 1 auto;
+        margin-left: var(--sidebar-expanded-width);
+    }
+
+    .sidebar-collapsed .window-chrome-drag {
+        margin-left: var(--sidebar-collapsed-width);
+    }
+
+    [dir="rtl"] .window-chrome-drag {
+        margin-right: var(--sidebar-expanded-width);
+        margin-left: 0;
+        padding-right: 0;
+        padding-left: 0;
+    }
+
+    [dir="rtl"].sidebar-collapsed .window-chrome-drag {
+        margin-right: var(--sidebar-collapsed-width);
     }
 }

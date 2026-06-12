@@ -4,15 +4,11 @@ public sealed class RegionalSettings
 {
     public RegionType Region { get; set; }
 
-    public string LanguageCode { get; set; } = "en";
+    public string CurrencyCode { get; set; } = "USD";
 
     public string CurrencySymbol { get; set; } = "$";
 
-    public bool IsRtl { get; set; }
-
     public string CalendarType { get; set; } = "Gregorian";
-
-    public string FontFamily { get; set; } = "Inter";
 
     public string CultureName { get; set; } = "en-US";
 
@@ -20,19 +16,20 @@ public sealed class RegionalSettings
 
     public bool CurrencySymbolBeforeAmount { get; set; } = true;
 
+    public decimal BaseUnitsPerCurrencyUnit { get; set; } = 1m;
+
     public RegionalSettings Clone()
     {
         return new RegionalSettings
         {
             Region = Region,
-            LanguageCode = LanguageCode,
+            CurrencyCode = CurrencyCode,
             CurrencySymbol = CurrencySymbol,
-            IsRtl = IsRtl,
             CalendarType = CalendarType,
-            FontFamily = FontFamily,
             CultureName = CultureName,
             CurrencyDecimalDigits = CurrencyDecimalDigits,
-            CurrencySymbolBeforeAmount = CurrencySymbolBeforeAmount
+            CurrencySymbolBeforeAmount = CurrencySymbolBeforeAmount,
+            BaseUnitsPerCurrencyUnit = BaseUnitsPerCurrencyUnit
         };
     }
 }

@@ -5,6 +5,7 @@
 @inject IInvoiceRepository InvoiceRepository
 @inject IPrintService PrintService
 @inject UiStateCache UiStateCache
+@using AdvancedAccounting.Modules.Core.Utils
 
 <PageTitle>@T("CreateSalesInvoice")</PageTitle>
 
@@ -52,7 +53,8 @@
                     @foreach (var warehouse in _warehouses)
                     {
                         <option value="@warehouse.Id">
-                            @warehouse.Name (@warehouse.Code)
+                            @LocalizedValue(warehouse.Name)
+                            (@warehouse.Code)
                         </option>
                     }
                 </select>
@@ -236,7 +238,7 @@
                                                    pattern="[0-9]*([.][0-9]*)?"
                                                    min="0"
                                                    step="0.01"
-                                                   value="@FormatInput(line.UnitPrice)"
+                                                   value="@MoneyInput(line.UnitPrice)"
                                                    @oninput="(ChangeEventArgs args) => UpdateUnitPrice(line, args.Value?.ToString())" />
                                         </td>
                                         <td>
@@ -246,7 +248,7 @@
                                                    pattern="[0-9]*([.][0-9]*)?"
                                                    min="0"
                                                    step="0.01"
-                                                   value="@FormatInput(line.LineDiscount)"
+                                                   value="@MoneyInput(line.LineDiscount)"
                                                    @oninput="(ChangeEventArgs args) => UpdateLineDiscount(line, args.Value?.ToString())" />
                                         </td>
                                         <td>
@@ -256,7 +258,7 @@
                                                    pattern="[0-9]*([.][0-9]*)?"
                                                    min="0"
                                                    step="0.01"
-                                                   value="@FormatInput(line.LineTax)"
+                                                   value="@MoneyInput(line.LineTax)"
                                                    @oninput="(ChangeEventArgs args) => UpdateLineTax(line, args.Value?.ToString())" />
                                         </td>
                                         <td><strong>@Money(line.LineTotal)</strong></td>
@@ -343,7 +345,7 @@
                                 pattern="[0-9]*([.][0-9]*)?"
                                 min="0"
                                step="0.01"
-                               value="@FormatInput(_discount)"
+                               value="@MoneyInput(_discount)"
                                @oninput="UpdateDiscount" />
                     </div>
 
@@ -372,7 +374,7 @@
                                 pattern="[0-9]*([.][0-9]*)?"
                                 min="0"
                                step="0.01"
-                               value="@FormatInput(_shippingCost)"
+                               value="@MoneyInput(_shippingCost)"
                                @oninput="UpdateShippingCost" />
                     </div>
 
@@ -385,7 +387,7 @@
                                 pattern="[0-9]*([.][0-9]*)?"
                                 min="0"
                                step="0.01"
-                               value="@FormatInput(_overheadCost)"
+                               value="@MoneyInput(_overheadCost)"
                                @oninput="UpdateOverheadCost" />
                     </div>
                 </div>
@@ -489,21 +491,28 @@
 
     private List<Product> FilteredProducts =>
         _products
-            .Where(product =>
-                product.IsActive &&
-                GetAvailableStock(product) > 0 &&
+            .Select(product => new
+            {
+                Product = product,
+                Score = FuzzySearch.Score(
+                    _productSearch,
+                    product.Name,
+                    product.Sku,
+                    product.Category,
+                    string.Join(
+                        ' ',
+                        product.Barcodes.Select(
+                            barcode => barcode.Value)))
+            })
+            .Where(result =>
+                result.Score > 0 &&
+                result.Product.IsActive &&
+                GetAvailableStock(result.Product) > 0 &&
                 !_invoiceLines.Any(line =>
-                    line.Product.Id == product.Id) &&
-                (product.Name.Contains(
-                    _productSearch,
-                    StringComparison.OrdinalIgnoreCase) ||
-                 product.Sku.Contains(
-                    _productSearch,
-                    StringComparison.OrdinalIgnoreCase) ||
-                 product.Barcodes.Any(barcode =>
-                    barcode.Value.Contains(
-                        _productSearch,
-                        StringComparison.OrdinalIgnoreCase))))
+                    line.Product.Id == result.Product.Id))
+            .OrderByDescending(result => result.Score)
+            .ThenBy(result => result.Product.Name)
+            .Select(result => result.Product)
             .Take(8)
             .ToList();
 
@@ -687,7 +696,7 @@
         InvoiceLineModel line,
         string? rawValue)
     {
-        if (!TryParseDecimal(rawValue, out var unitPrice))
+        if (!TryMoneyInput(rawValue, out var unitPrice))
         {
             line.ErrorMessage = T("ValidUnitPrice");
             return;
@@ -702,7 +711,7 @@
         InvoiceLineModel line,
         string? rawValue)
     {
-        if (!TryParseDecimal(rawValue, out var lineDiscount))
+        if (!TryMoneyInput(rawValue, out var lineDiscount))
         {
             line.ErrorMessage = T("ValidDiscount");
             return;
@@ -717,7 +726,7 @@
         InvoiceLineModel line,
         string? rawValue)
     {
-        if (!TryParseDecimal(rawValue, out var lineTax))
+        if (!TryMoneyInput(rawValue, out var lineTax))
         {
             line.ErrorMessage = T("LineTaxValidation");
             return;
@@ -730,7 +739,7 @@
 
     private void UpdateDiscount(ChangeEventArgs eventArgs)
     {
-        if (!TryParseDecimal(eventArgs.Value?.ToString(), out var value))
+        if (!TryMoneyInput(eventArgs.Value?.ToString(), out var value))
         {
             _errorMessage = T("ValidDiscount");
             return;
@@ -755,7 +764,7 @@
 
     private void UpdateShippingCost(ChangeEventArgs eventArgs)
     {
-        if (!TryParseDecimal(eventArgs.Value?.ToString(), out var value) ||
+        if (!TryMoneyInput(eventArgs.Value?.ToString(), out var value) ||
             value < 0)
         {
             _errorMessage = T("ValidShippingCost");
@@ -768,7 +777,7 @@
 
     private void UpdateOverheadCost(ChangeEventArgs eventArgs)
     {
-        if (!TryParseDecimal(eventArgs.Value?.ToString(), out var value) ||
+        if (!TryMoneyInput(eventArgs.Value?.ToString(), out var value) ||
             value < 0)
         {
             _errorMessage = T("ValidOverheadCost");

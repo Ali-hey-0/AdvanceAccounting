@@ -67,10 +67,12 @@ Only for a new disposable QA database:
 $env:ADVANCED_ACCOUNTING_ENABLE_QA_SEED = "true"
 ```
 
-With production seeding disabled, a clean licensed database displays the
-one-time administrator registration form. After the first manager exists,
-standard staff may register from the sign-in screen. Public registration always
-creates the lower-privileged Salesperson role.
+With production seeding disabled, a clean database automatically provisions a
+device-bound local Free entitlement and displays the one-time administrator
+registration form. No manual license key is required for first launch. After
+the first administrator exists, standard staff may register from the sign-in
+screen. Public registration always creates the lower-privileged Salesperson
+role.
 
 ## 3. Build Application And Issuer
 
@@ -85,7 +87,7 @@ dotnet build .\Tools\LicenseIssuer\LicenseIssuer.csproj `
   --no-restore
 ```
 
-## 4. Issue An Offline License
+## 4. Issue A Premium Or Recovery License (Optional)
 
 The private RSA key is outside the repository:
 
@@ -96,8 +98,9 @@ C:\Users\WebVajhegan\Desktop\AdvancedAccounting-LicenseSigningKey.pem
 Back it up in an encrypted administrative vault. Never distribute it with the
 application.
 
-Launch the application once and copy its 64-character device fingerprint.
-Then issue a license:
+Launch the application and copy its 64-character device fingerprint from
+Settings. Generate an RSA-signed key only for Premium access, renewal, or
+recovery after a hardware change:
 
 ```powershell
 $fingerprint = "PASTE_TARGET_DEVICE_FINGERPRINT"
@@ -112,14 +115,31 @@ dotnet run `
   -- $fingerprint Premium $expirationUtc $privateKey
 ```
 
-Replace `Premium` with `Free` when required. Paste the generated `AA1...` value
-into the target application's activation page. Existing managers can also apply
-a renewed key from Settings. The renewal workflow creates a consistent SQLite
-snapshot under `AppData\Backups` before changing the active license.
+Replace `Premium` with `Free` only when an externally signed replacement Free
+license is specifically required. Paste the generated `AA1...` value into the
+Recovery and Renewal view after a device mismatch, or apply it from Settings.
+The renewal workflow creates a consistent SQLite snapshot under
+`AppData\Backups` before changing the active license.
 
 ## 5. Publish The Windows EXE
 
 ```powershell
+Get-Process AdvancedAccounting -ErrorAction SilentlyContinue |
+  Stop-Process -Force
+
+if (Test-Path .\artifacts\publish\win10-x64)
+{
+  Remove-Item .\artifacts\publish\win10-x64 -Recurse -Force
+}
+
+dotnet clean .\AdvancedAccounting.csproj `
+  -f net9.0-windows10.0.19041.0 `
+  -c Release
+
+dotnet workload restore .\AdvancedAccounting.csproj
+dotnet tool restore
+dotnet restore .\AdvancedAccounting.csproj
+
 dotnet publish .\AdvancedAccounting.csproj `
   -f net9.0-windows10.0.19041.0 `
   -c Release `

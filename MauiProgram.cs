@@ -22,6 +22,24 @@ public static class MauiProgram
 {
 	public static MauiApp CreateMauiApp()
 	{
+#if WINDOWS
+		var localAppData = System.Environment.GetFolderPath(
+			System.Environment.SpecialFolder.LocalApplicationData);
+		var webViewDataDirectory = System.IO.Path.Combine(
+			localAppData,
+			"Orbic",
+			"WebView2");
+
+		if (!System.IO.Directory.Exists(webViewDataDirectory))
+		{
+			System.IO.Directory.CreateDirectory(webViewDataDirectory);
+		}
+
+		System.Environment.SetEnvironmentVariable(
+			"WEBVIEW2_USER_DATA_FOLDER",
+			webViewDataDirectory);
+#endif
+
 		var builder = MauiApp.CreateBuilder();
 		builder
 			.UseMauiApp<App>()
@@ -120,6 +138,7 @@ public static class MauiProgram
 			IReportQueryService,
 			ReportQueryService>();
 		builder.Services.AddTransient<FastReportEngine>();
+		builder.Services.AddTransient<ReportExportService>();
 		builder.Services.AddSingleton<ISmsService, DebugSmsService>();
 		builder.Services.AddSingleton<IShare>(Share.Default);
 		builder.Services.AddSingleton<IShareService, ShareService>();

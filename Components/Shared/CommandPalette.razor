@@ -379,9 +379,9 @@
     private static bool Matches(string value, string query)
     {
         return query.Length == 0 ||
-            value.Contains(
+            AdvancedAccounting.Modules.Core.Utils.FuzzySearch.Score(
                 query,
-                StringComparison.OrdinalIgnoreCase);
+                value) > 0;
     }
 
     private static bool MatchesProduct(Product product, string query)
@@ -391,17 +391,17 @@
             return false;
         }
 
-        return product.Name.Contains(
-                   query,
-                   StringComparison.OrdinalIgnoreCase) ||
-               product.Sku.Contains(
-                   query,
-                   StringComparison.OrdinalIgnoreCase) ||
-               product.Barcodes.Any(barcode =>
-                   !barcode.IsDeleted &&
-                   barcode.Value.Contains(
-                       query,
-                       StringComparison.OrdinalIgnoreCase));
+        return AdvancedAccounting.Modules.Core.Utils.FuzzySearch.Score(
+            query,
+            product.Name,
+            product.Sku,
+            product.Category,
+            product.Description,
+            string.Join(
+                ' ',
+                product.Barcodes
+                    .Where(barcode => !barcode.IsDeleted)
+                    .Select(barcode => barcode.Value))) > 0;
     }
 
     private string GetItemClass(int index)

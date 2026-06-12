@@ -31,6 +31,15 @@
     }
     else
     {
+        <div class="attendance-total-metric"
+             aria-label="@T("TotalWorkingHours")">
+            <span>@T("TotalWorkingHours")</span>
+            <strong>
+                @Number(TotalWorkingHours, "N2")
+                <small>@T("HoursUnit")</small>
+            </strong>
+        </div>
+
         <div class="table-shell attendance-table-shell">
             <table class="data-table">
                 <thead>
@@ -83,6 +92,9 @@
     private DateTime _loadedEnd;
     private bool _isLoading = true;
     private string? _errorMessage;
+
+    private double TotalWorkingHours =>
+        _rows.Sum(GetWorkingHours);
 
     protected override async Task OnParametersSetAsync()
     {

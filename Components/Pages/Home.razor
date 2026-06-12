@@ -346,7 +346,10 @@
                                 <tr @key="row.Stock.Id">
                                     <td><strong>@row.Product.Name</strong></td>
                                     <td><span class="code-badge">@row.Product.Sku</span></td>
-                                    <td>@row.Stock.Warehouse.Name</td>
+                                    <td>
+                                        @LocalizedValue(
+                                            row.Stock.Warehouse.Name)
+                                    </td>
                                     <td>
                                         <span class="@GetStockBadgeClass(row.Stock.CurrentStock)">
                                             @Number(row.Stock.CurrentStock)

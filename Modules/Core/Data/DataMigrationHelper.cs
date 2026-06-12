@@ -1,7 +1,9 @@
 using AdvancedAccounting.Data;
+using AdvancedAccounting.Modules.Core.Models;
 using AdvancedAccounting.Modules.Inventory.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using System.Data;
 using System.Data.Common;
 using System.Globalization;
 
@@ -101,6 +103,64 @@ public sealed class DataMigrationHelper
         catch
         {
             await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
+    public async Task EnsureAdministratorRoleAsync(
+        AppDbContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (!await TableExistsAsync(
+                context,
+                "AppUsers"))
+        {
+            return;
+        }
+
+        var hasAdministrator = await context.AppUsers
+            .IgnoreQueryFilters()
+            .AnyAsync(
+                user =>
+                    user.Role == UserRole.Administrator &&
+                    user.IsActive,
+                cancellationToken);
+
+        if (hasAdministrator)
+        {
+            return;
+        }
+
+        await using var transaction =
+            await context.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
+        try
+        {
+            var legacyManager = await context.AppUsers
+                .IgnoreQueryFilters()
+                .Where(user =>
+                    user.Role == UserRole.SalesManager &&
+                    user.IsActive)
+                .OrderBy(user => user.CreatedAt)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (legacyManager is not null)
+            {
+                legacyManager.Role = UserRole.Administrator;
+                legacyManager.UpdatedAt = DateTime.UtcNow;
+                legacyManager.IsSynced = false;
+                await context.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
             throw;
         }
     }

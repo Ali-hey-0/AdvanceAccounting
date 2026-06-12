@@ -7,7 +7,8 @@ namespace AdvancedAccounting.Modules.Core.Services;
 
 public sealed class CloudBackupService(
     IBackupService backupService,
-    RegionService regionService)
+    RegionService regionService,
+    LanguageService languageService)
     : ICloudBackupService
 {
     private static readonly byte[] Magic =
@@ -112,9 +113,11 @@ public sealed class CloudBackupService(
                 Schema = "AdvancedAccounting.CloudBackup.v1",
                 CreatedAtUtc = DateTime.UtcNow,
                 Region = regionService.CurrentRegion.ToString(),
-                regionService.LanguageCode,
+                LanguageCode = languageService.CurrentLanguage,
+                regionService.CurrencyCode,
                 regionService.CurrencySymbol,
-                regionService.CalendarType
+                regionService.CalendarType,
+                regionService.BaseUnitsPerCurrencyUnit
             });
             await metadataStream.WriteAsync(
                 metadata,

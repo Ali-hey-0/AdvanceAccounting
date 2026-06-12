@@ -27,6 +27,25 @@ public abstract class LocalizedComponentBase : ComponentBase, IDisposable
         return LanguageService.FormatCurrency(value);
     }
 
+    protected string MoneyInput(decimal baseValue)
+    {
+        return LanguageService.FormatCurrencyInput(baseValue);
+    }
+
+    protected bool TryMoneyInput(
+        string? input,
+        out decimal baseValue)
+    {
+        return LanguageService.TryParseCurrencyInput(
+            input,
+            out baseValue);
+    }
+
+    protected string LocalizedValue(string? value)
+    {
+        return LanguageService.LocalizeKnownValue(value);
+    }
+
     protected string Number(decimal value, string format = "N2")
     {
         return LanguageService.FormatNumber(value, format);

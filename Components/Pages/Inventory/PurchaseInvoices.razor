@@ -62,7 +62,8 @@
                         @foreach (var warehouse in _warehouses)
                         {
                             <option value="@warehouse.Id">
-                                @warehouse.Name (@warehouse.Code)
+                                @LocalizedValue(warehouse.Name)
+                                (@warehouse.Code)
                             </option>
                         }
                     </select>
@@ -155,7 +156,7 @@
                                                pattern="[0-9]*([.][0-9]*)?"
                                                min="0"
                                                step="0.01"
-                                               value="@FormatInput(line.UnitCost)"
+                                               value="@MoneyInput(line.UnitCost)"
                                                @oninput="eventArgs => UpdateUnitCost(line, eventArgs)" />
                                     </td>
                                     <td>
@@ -165,7 +166,7 @@
                                                pattern="[0-9]*([.][0-9]*)?"
                                                min="0"
                                                step="0.01"
-                                               value="@FormatInput(line.LineDiscount)"
+                                               value="@MoneyInput(line.LineDiscount)"
                                                @oninput="eventArgs => UpdateLineDiscount(line, eventArgs)" />
                                     </td>
                                     <td>
@@ -175,7 +176,7 @@
                                                pattern="[0-9]*([.][0-9]*)?"
                                                min="0"
                                                step="0.01"
-                                               value="@FormatInput(line.LineTax)"
+                                               value="@MoneyInput(line.LineTax)"
                                                @oninput="eventArgs => UpdateLineTax(line, eventArgs)" />
                                     </td>
                                     <td>
@@ -195,7 +196,7 @@
                                                pattern="[0-9]*([.][0-9]*)?"
                                                min="0"
                                                step="0.01"
-                                               value="@FormatInput(line.RetailPrice)"
+                                               value="@MoneyInput(line.RetailPrice)"
                                                @oninput="eventArgs => UpdateRetailPrice(line, eventArgs)" />
                                     </td>
                                     <td><strong>@Money(line.LineTotal)</strong></td>
@@ -241,7 +242,7 @@
                                 pattern="[0-9]*([.][0-9]*)?"
                                 min="0"
                                step="0.01"
-                               value="@FormatInput(_discount)"
+                               value="@MoneyInput(_discount)"
                                @oninput="UpdateDiscount" />
                     </div>
 
@@ -254,7 +255,7 @@
                                 pattern="[0-9]*([.][0-9]*)?"
                                 min="0"
                                step="0.01"
-                               value="@FormatInput(_tax)"
+                               value="@MoneyInput(_tax)"
                                @oninput="UpdateTax" />
                     </div>
 
@@ -439,7 +440,7 @@
         PurchaseLineModel line,
         ChangeEventArgs eventArgs)
     {
-        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        if (TryMoneyInput(eventArgs.Value?.ToString(), out var value))
         {
             line.UnitCost = value;
             RecalculateSuggestedPrice(line);
@@ -450,7 +451,7 @@
         PurchaseLineModel line,
         ChangeEventArgs eventArgs)
     {
-        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        if (TryMoneyInput(eventArgs.Value?.ToString(), out var value))
         {
             line.LineDiscount = value;
         }
@@ -460,7 +461,7 @@
         PurchaseLineModel line,
         ChangeEventArgs eventArgs)
     {
-        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        if (TryMoneyInput(eventArgs.Value?.ToString(), out var value))
         {
             line.LineTax = value;
         }
@@ -470,7 +471,7 @@
         PurchaseLineModel line,
         ChangeEventArgs eventArgs)
     {
-        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        if (TryMoneyInput(eventArgs.Value?.ToString(), out var value))
         {
             line.RetailPrice = value;
             line.IsRetailPriceManual = true;
@@ -479,7 +480,7 @@
 
     private void UpdateDiscount(ChangeEventArgs eventArgs)
     {
-        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        if (TryMoneyInput(eventArgs.Value?.ToString(), out var value))
         {
             _discount = value;
         }
@@ -487,7 +488,7 @@
 
     private void UpdateTax(ChangeEventArgs eventArgs)
     {
-        if (TryDecimal(eventArgs.Value?.ToString(), out var value))
+        if (TryMoneyInput(eventArgs.Value?.ToString(), out var value))
         {
             _tax = value;
         }

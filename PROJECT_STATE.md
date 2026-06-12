@@ -10,8 +10,10 @@ Last updated: June 12, 2026
 - EF Core 9 SQLite access remains behind repositories/services and
   `IDbContextFactory<AppDbContext>`.
 - Business records use Guid keys and sync metadata through `SyncEntity`.
-- English, Persian, Turkish, and Arabic UI remains connected to the regional
-  currency, direction, font, digit, and calendar services.
+- English, Persian, Turkish, and Arabic UI language is independent from the
+  selected commercial region. Language controls translations, direction,
+  typography, and localized digits; region controls currency, exchange rate,
+  calendar metadata, and financial display conversion.
 - Startup database initialization is coordinated by
   `ApplicationStartupService` and runs outside the WinUI render thread.
 - The Blazor shell remains in a localized loading/recovery state until database
@@ -20,17 +22,56 @@ Last updated: June 12, 2026
 - The Windows application was launched against the real local SQLite database
   on June 12, 2026. The window remained responsive, the dashboard rendered, and
   the Blazor error overlay remained hidden.
+- Windows startup redirects WebView2 user data to
+  `%LocalAppData%\Orbic\WebView2` before the MAUI builder creates the
+  Blazor WebView. Advanced Installer deployments under `Program Files`
+  therefore no longer require write access beside the executable.
 - Sidebar foreground colors now use dedicated high-contrast theme tokens while
   the sidebar background remains dark across Light, Emerald, Sunset, Dark, and
   Midnight themes.
 - In RTL layouts, the sidebar brand row reserves the native window-control
   height, preventing the logo, product name, and dock button from overlapping
   Minimize, Maximize, or Close.
+- The desktop title-bar drag surface now excludes the active 260px or 80px
+  sidebar width in both LTR and RTL layouts. The sidebar dock button therefore
+  receives pointer input instead of the transparent native drag layer.
+- `NavMenu` subscribes directly to `LayoutService.LayoutChanged`, refreshes its
+  collapse/expand icon and accessibility labels immediately, and releases the
+  event subscription when disposed.
+- Settings now uses compact dropdowns for region and theme selection. Each
+  region persists its own manual base-units-per-currency-unit exchange rate.
+- Region/currency settings use a responsive two-card exchange layout:
+  regional currency selection is isolated from the manual target-rate equation,
+  and a live conversion preview updates while the rate is edited.
+- The exchange-rate workflow now identifies Toman/IRT as the immutable
+  accounting base currency. Selecting USD, TRY, or SAR defines the Toman value
+  of one display-currency unit, for example `1 USD = 200,000 Toman`.
+- Exchange-rate input accepts Latin, Persian, and Arabic digits, normalizes
+  localized separators, and adds thousands grouping while the user types.
+  Direct and reverse previews plus a compact thousand/million/billion reading
+  make long values easier to verify before saving.
+- Selecting Iran fixes the rate at `1 IRT = 1 Toman`, preventing stale or
+  accidental preference values from changing the accounting base currency.
+- All displayed financial values pass through `LanguageService.FormatCurrency`;
+  monetary editors convert display currency back to base database values before
+  save, so changing region never rewrites historical financial records.
+- The application shell clips to the Windows monitor work area. Native
+  `WM_GETMINMAXINFO` handling prevents a borderless maximized window from
+  extending under the taskbar, while only `.page-content` scrolls.
+- Header account, language, appearance, settings, and logout actions are
+  consolidated into `ProfileMenu.razor`.
+- Inventory/POS/command-palette product lookup uses normalized token and
+  Levenshtein scoring through `FuzzySearch`.
+- Reports expose CSV, Excel-compatible, and print-to-PDF export actions for the
+  currently filtered invoice range.
 
 ### Compilation hardening
 
 - Windows Debug build succeeds with zero warnings and zero errors.
 - Windows Release build succeeds with zero warnings and zero errors.
+- The current clean self-contained Windows x64 publish was regenerated under
+  `artifacts/publish/win10-x64-sidebar-fix`; its EXE passed a launch smoke test
+  and remained responsive.
 - The June 12 visual regression check measured light-theme sidebar contrast
   above 6.4:1 and zero overlap between RTL brand content and window controls.
 - EF Core design-time `dbcontext info` and `migrations list` both succeed.
@@ -76,16 +117,27 @@ Last updated: June 12, 2026
 - Windows hardware identity is composed from available system UUID, motherboard
   serial, processor ID, and Windows MachineGuid values, normalized and hashed
   with SHA-256.
+- A clean installation no longer stops at a manual license gate. When neither
+  the singleton `LicenseConfigurations` row nor a legacy `license.dat` token
+  exists, startup creates a device-bound local Free entitlement and continues
+  directly to first-run administrator registration or login.
+- The local entitlement uses a reserved `LOCAL1` integrity marker, is always
+  evaluated as Free, and is accepted only from the SQLite singleton record.
+  It cannot be pasted into the manual activation flow or elevated to Premium.
+- Existing local or RSA license records are checked against the live hardware
+  fingerprint. A mismatch routes to the localized Recovery and Renewal view
+  with an explicit database-license/device mismatch message.
 - Offline keys use an `AA1.payload.signature` format with RSA-3072 PSS/SHA-256.
   The application contains only the public key; the private signing key is not
   part of the project or publish output.
-- Invalid, expired, missing, or device-mismatched licenses are intercepted in
-  `MainLayout` before login or application routes are rendered.
+- Invalid, expired, or device-mismatched stored licenses are intercepted in
+  `MainLayout` before login or application routes are rendered. Missing state
+  on a clean database is provisioned automatically instead of blocking startup.
 - Free licenses allow included themes. Midnight, Emerald, and Sunset are
   disabled until a valid Premium license is active.
 - `FirstRunState` checks the migrated database asynchronously. A licensed
   installation with zero users renders `Register.razor`, which creates the
-  initial PBKDF2 Sales Manager and signs in.
+  initial PBKDF2 Administrator and signs in.
 - The standalone issuer under `Tools/LicenseIssuer` was compiled and used to
   validate real Premium and Free licenses against the current device.
 - The signing key generated for this installation is stored outside the
@@ -100,6 +152,11 @@ Last updated: June 12, 2026
   persisted.
 - Managers receive a dismissible warning at 14 days and a persistent critical
   alert at 3 days before expiration.
+- License activation and renewal explicitly distinguish the 64-character
+  hardware fingerprint from an RSA-signed `AA1.payload.signature` license.
+  Pasting a fingerprint or malformed key returns a specific localized
+  structural error before signature validation; whitespace/BOM sanitization
+  and RSA-PSS verification remain unchanged.
 
 ### Final visual and navigation closure
 
@@ -113,15 +170,14 @@ Last updated: June 12, 2026
   no-wrap, truncation, and responsive visibility rules for account, date,
   language, logout, and theme controls. Its localized local date/time refreshes
   once per minute without a page-level data reload.
-- `LocalizedDateInput` replaces raw HTML date controls in Reports and User
-  Management:
-  - Persian/Jalali profiles display and parse `yyyy/MM/dd` Solar Hijri text.
-  - Persian and Arabic digits are normalized before parsing.
-  - EN/TR/AR Gregorian profiles continue using the native date control.
-  - Invalid dates remain unchanged and receive a visible invalid state without
-    throwing a parsing exception.
+- `LocalizedDateInput` replaces raw text entry in Reports and User Management
+  with the native interactive date picker. The selected Gregorian domain value
+  remains stable while localized date text is exposed as the control tooltip.
 - Report filters share one baseline across LTR and RTL and the empty ledger
   state now includes an SVG visualization plus zero-value summary cards.
+- Attendance tables in Reports and User Management show a high-contrast
+  localized total-working-hours metric computed from the currently loaded date
+  range, including elapsed time for an open session.
 - `InteractiveAreaChart` now uses full-height nearest-point trackpad zones,
   a vertical crosshair, one active node, cursor-positioned regional tooltip,
   and a maximum of five X-axis labels to prevent date collisions.
@@ -266,8 +322,8 @@ Last updated: June 12, 2026
   close command awaits logout before closing the native window.
 - Backup export and restore use asynchronous gates and worker-thread file/SQLite
   operations rather than blocking the UI synchronization context.
-- The latest Release binaries under `bin/Release` include the hardening fixes;
-  the distributable output still must be produced with `dotnet publish`.
+- The latest Release binaries and the self-contained Windows x64 publish output
+  include the startup, licensing, WebView2, UI, and database hardening fixes.
 
 ### Culture-invariant persistence
 
@@ -387,6 +443,7 @@ AdvancedAccounting/
 |   |   |-- MainLayout.razor
 |   |   |-- NavMenu.razor
 |   |   |-- LanguageDropdown.razor
+|   |   |-- ProfileMenu.razor
 |   |   `-- WindowChrome.razor
 |   |-- Pages/
 |   |   |-- Home.razor
@@ -429,39 +486,44 @@ AdvancedAccounting/
 |   |   |   |-- LicenseStatus.cs
 |   |   |   |-- LicenseType.cs
 |   |   |   |-- PagedResult.cs
+|   |   |   |-- RegionalSettings.cs
 |   |   |   |-- Reminder.cs
 |   |   |   `-- SystemNotification.cs
 |   |   |-- Data/
 |   |   |   |-- DatabaseSeeder.cs
 |   |   |   `-- DataMigrationHelper.cs
-|   |   `-- Services/
-|   |       |-- ApplicationStartupService.cs
-|   |       |-- AuthenticationService.cs
-|   |       |-- DeviceFingerprintService.cs
-|   |       |-- FirstRunState.cs
-|   |       |-- IAuthenticationService.cs
-|   |       |-- IDeviceFingerprintService.cs
-|   |       |-- ILicenseValidator.cs
-|   |       |-- IUserService.cs
-|   |       |-- LicenseRenewalService.cs
-|   |       |-- LicenseValidator.cs
-|   |       |-- UserService.cs
-|   |       |-- PasswordHasher.cs
-|   |       |-- ISalesAnalyticsService.cs
-|   |       |-- SalesAnalyticsService.cs
-|   |       |-- StartupState.cs
-|   |       |-- UiStateCache.cs
-|   |       |-- DatabaseInitializationService.cs
-|   |       |-- IBackupService.cs
-|   |       |-- ProductionTranslationCatalog.cs
-|   |       |-- CommercializationTranslationCatalog.cs
-|   |       |-- SecurityTranslationCatalog.cs
-|   |       |-- VisualTranslationCatalog.cs
-|   |       |-- LanguageService.cs
-|   |       |-- RegionService.cs
-|   |       |-- BackupService.cs
-|   |       |-- CloudBackupService.cs
-|   |       `-- WindowService.cs
+|   |   |-- Services/
+|   |   |   |-- ApplicationStartupService.cs
+|   |   |   |-- AuthenticationService.cs
+|   |   |   |-- DeviceFingerprintService.cs
+|   |   |   |-- FirstRunState.cs
+|   |   |   |-- IAuthenticationService.cs
+|   |   |   |-- IDeviceFingerprintService.cs
+|   |   |   |-- ILicenseValidator.cs
+|   |   |   |-- IUserService.cs
+|   |   |   |-- LicenseRenewalService.cs
+|   |   |   |-- LicenseKeyNormalizer.cs
+|   |   |   |-- LicenseValidator.cs
+|   |   |   |-- UserService.cs
+|   |   |   |-- PasswordHasher.cs
+|   |   |   |-- ISalesAnalyticsService.cs
+|   |   |   |-- SalesAnalyticsService.cs
+|   |   |   |-- StartupState.cs
+|   |   |   |-- UiStateCache.cs
+|   |   |   |-- DatabaseInitializationService.cs
+|   |   |   |-- IBackupService.cs
+|   |   |   |-- ProductionTranslationCatalog.cs
+|   |   |   |-- RefactoringTranslationCatalog.cs
+|   |   |   |-- CommercializationTranslationCatalog.cs
+|   |   |   |-- SecurityTranslationCatalog.cs
+|   |   |   |-- VisualTranslationCatalog.cs
+|   |   |   |-- LanguageService.cs
+|   |   |   |-- RegionService.cs
+|   |   |   |-- BackupService.cs
+|   |   |   |-- CloudBackupService.cs
+|   |   |   `-- WindowService.cs
+|   |   `-- Utils/
+|   |       `-- FuzzySearch.cs
 |   |-- CRM/
 |   |   |-- Models/
 |   |   |   `-- CustomerClubCard.cs
@@ -494,6 +556,7 @@ AdvancedAccounting/
 |   |       |-- SqliteWarehouseRepository.cs
 |   |       `-- SqlitePurchaseInvoiceRepository.cs
 |   |-- Reports/
+|   |   |-- ReportExportService.cs
 |   |   |-- Models/
 |   |   |   `-- ReportFilterParams.cs
 |   |   `-- Extensions/
@@ -535,19 +598,26 @@ AdvancedAccounting/
 ## 3. Pending Actions
 
 There are no pending EF model changes and no new migration should be generated.
-Migration `20260612090746_AddPublicSignupAndLicenseConfiguration` is pending on
-the operational database. The next action is the deterministic restore,
-existing-migration update, Release build, and Windows x64 publish sequence in
-`run.md`.
+Migration `20260612090746_AddPublicSignupAndLicenseConfiguration` is applied by
+the startup migration pipeline when an older operational database is opened.
+The current Windows x64 output is already available under
+`artifacts/publish/win10-x64-sidebar-fix`; no new migration is required for local
+auto-provisioning.
+
+The Administrator enum value does not require a schema migration because
+`AppUser.Role` is stored as an integer. Startup performs an idempotent data
+upgrade: when an older database has no active Administrator, its oldest active
+Sales Manager is promoted once.
 
 After publishing:
 
 1. Back up the external RSA private key in an encrypted administrative vault.
    Never place it in the project, installer, or customer publish directory.
-2. Launch the customer build, copy its device fingerprint, and issue a Free or
-   Premium key with `Tools/LicenseIssuer`.
-3. On a clean production database, activate the license and complete the
-   one-time administrator registration form.
+2. Launch the customer build. A clean database silently receives a local,
+   device-bound Free entitlement, then opens the one-time administrator
+   registration form without a manual license step.
+3. Issue an RSA-signed Premium or replacement key with `Tools/LicenseIssuer`
+   only when upgrading, renewing, or recovering after a hardware change.
 4. Verify public staff registration creates only a Salesperson, rejects
    duplicate username/email values, and records attendance after automatic
    sign-in.
@@ -571,8 +641,8 @@ After publishing:
   cloud migration contract.
 - Password hashing is isolated in `PasswordHasher`; no plaintext password is
   stored or logged.
-- Initial manager creation is a separate one-time operation because normal user
-  mutations require an already authenticated manager.
+- Initial administrator creation is a separate one-time operation because
+  normal user mutations require an already authenticated manager.
 - Authentication session state is in memory; credentials are required after an
   application restart.
 - Attendance rows use UTC instants for elapsed-time correctness and local
@@ -583,6 +653,15 @@ After publishing:
   newly created invoices through the repository.
 - Authorization is enforced inside repositories/services. Navigation hiding is
   only a usability layer.
+- Administrators may assign every defined role. Sales Managers may create or
+  deactivate Salespersons only and cannot enumerate unrelated manager or
+  administrator accounts.
+- Region exchange rates are presentation/input conversion settings. Persisted
+  invoice, ledger, inventory, and product values remain in one stable base unit
+  to avoid cumulative conversion drift.
+- Report CSV uses UTF-8 BOM for Persian/Arabic compatibility. Excel export uses
+  a self-contained Excel-compatible HTML workbook, and PDF export opens the
+  native print pipeline so the user can select Microsoft Print to PDF.
 - Global invariant date converters are centralized in `AppDbContext` so every
   current and future mapped date receives the same storage rule.
 - Startup initialization does not execute synchronously inside
@@ -592,6 +671,10 @@ After publishing:
   pipeline; first-run user detection executes only after migrations complete.
 - Asymmetric signatures were selected instead of an embedded symmetric secret,
   so customers cannot derive a signing key from the published application.
+- First-run auto-provisioning does not embed or emulate the RSA private key.
+  It creates a reserved, integrity-checked local Free entitlement bound to the
+  current fingerprint; only externally signed `AA1` keys can activate Premium
+  or recover a database moved to different hardware.
 - The signed license key is persisted in the singleton SQLite
   `LicenseConfigurations` row. `license.dat` remains a compatibility mirror;
   editing either payload cannot forge a valid RSA signature.
@@ -654,6 +737,15 @@ After publishing:
 - UI caching is intentionally short-lived and stores detached read snapshots.
   Every operation that changes product, stock, invoice, or purchase data
   invalidates all dependent cache prefixes before reloading the screen.
-- Jalali input is implemented as a validated text representation because native
-  HTML date controls are Gregorian-only. Domain and repository layers continue
-  receiving Gregorian `DateTime` values after safe conversion.
+- Date entry uses the native browser date picker for reliable interaction.
+  Domain and repository layers continue receiving Gregorian `DateTime` values;
+  Jalali conversion remains a display-formatting concern.
+- `WEBVIEW2_USER_DATA_FOLDER` is assigned at the first executable statement of
+  `MauiProgram.CreateMauiApp()` under `#if WINDOWS`. Keeping the WebView profile
+  in per-user LocalAppData respects normal Windows ACL boundaries while leaving
+  licensing, SQLite, signup, and theme initialization unchanged.
+- License syntax classification runs only as a preflight UX check. A
+  structurally valid key must still pass RSA-PSS/SHA-256 signature, expiration,
+  and fixed-time device matching checks before any configuration is persisted.
+- Attendance totals are calculated from the same row-level duration function
+  used by the grid, preventing disagreement between summary and detail values.

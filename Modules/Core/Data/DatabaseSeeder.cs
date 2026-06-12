@@ -176,12 +176,18 @@ public static class DatabaseSeeder
                 FullName = "Ali (System Administrator)",
                 Email = "admin@advancedaccounting.local",
                 PasswordHash = AdminPasswordHash,
-                Role = UserRole.SalesManager,
+                Role = UserRole.Administrator,
                 IsActive = true,
                 CreatedAt = SeedCreatedAtUtc,
                 UpdatedAt = SeedCreatedAtUtc
             };
             context.AppUsers.Add(admin);
+        }
+        else if (admin.Role == UserRole.SalesManager)
+        {
+            admin.Role = UserRole.Administrator;
+            admin.UpdatedAt = DateTime.UtcNow;
+            admin.IsSynced = false;
         }
 
         var seller = existingUsers.SingleOrDefault(user =>

@@ -7,6 +7,9 @@
 @inject IFinancialAnalyticsService FinancialAnalyticsService
 @inject IAuthenticationService AuthenticationService
 @inject UiStateCache UiStateCache
+@inject ReportExportService ReportExportService
+@inject IShareService ShareService
+@inject IJSRuntime JSRuntime
 
 <PageTitle>@T("SalesProfitReports")</PageTitle>
 
@@ -16,6 +19,28 @@
             <p class="eyebrow">@T("FinancialAnalytics")</p>
             <h1 class="page-title">@T("SalesProfitReports")</h1>
             <p class="page-subtitle">@T("ReportsSubtitle")</p>
+        </div>
+
+        <div class="report-export-actions">
+            <span>@T("ExportData")</span>
+            <button class="secondary-button bounded-button"
+                    type="button"
+                    disabled="@(_isLoading || _isExporting)"
+                    @onclick="ExportCsvAsync">
+                @T("ExportCsv")
+            </button>
+            <button class="secondary-button bounded-button"
+                    type="button"
+                    disabled="@(_isLoading || _isExporting)"
+                    @onclick="ExportExcelAsync">
+                @T("ExportExcel")
+            </button>
+            <button class="primary-button bounded-button"
+                    type="button"
+                    disabled="@(_isLoading || _isExporting)"
+                    @onclick="ExportPdfAsync">
+                @T("ExportPdf")
+            </button>
         </div>
     </section>
 
@@ -319,6 +344,7 @@
     private int _activeInvoiceCount;
     private string? _errorMessage;
     private bool _isLoading = true;
+    private bool _isExporting;
 
     protected override async Task OnInitializedAsync()
     {
@@ -454,6 +480,96 @@
         await LoadReportAsync();
     }
 
+    private Task ExportCsvAsync()
+    {
+        return ExportAsync(ReportExportKind.Csv);
+    }
+
+    private Task ExportExcelAsync()
+    {
+        return ExportAsync(ReportExportKind.Excel);
+    }
+
+    private Task ExportPdfAsync()
+    {
+        return ExportAsync(ReportExportKind.Pdf);
+    }
+
+    private async Task ExportAsync(ReportExportKind kind)
+    {
+        _isExporting = true;
+        _errorMessage = null;
+
+        try
+        {
+            var invoices = await LoadAllFilteredInvoicesAsync();
+            var fileSuffix =
+                $"{_startDate:yyyyMMdd}-{_endDate:yyyyMMdd}";
+
+            switch (kind)
+            {
+                case ReportExportKind.Csv:
+                    await ShareService.ShareCsvAsync(
+                        ReportExportService.BuildCsv(invoices),
+                        $"sales-report-{fileSuffix}.csv",
+                        T("SalesProfitReports"));
+                    break;
+
+                case ReportExportKind.Excel:
+                    await ShareService.ShareDocumentAsync(
+                        ReportExportService.BuildExcel(invoices),
+                        $"sales-report-{fileSuffix}.xls",
+                        T("SalesProfitReports"));
+                    break;
+
+                case ReportExportKind.Pdf:
+                    await JSRuntime.InvokeVoidAsync(
+                        "advancedAccountingPrint.printHtml",
+                        ReportExportService.BuildPrintableHtml(
+                            invoices));
+                    break;
+            }
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isExporting = false;
+        }
+    }
+
+    private async Task<IReadOnlyList<Invoice>>
+        LoadAllFilteredInvoicesAsync()
+    {
+        const int exportPageSize = 500;
+        var filter = new ReportFilterParams
+        {
+            FromDate = _startDate.Date,
+            ToDate = _endDate.Date.AddDays(1),
+            SearchQuery = _searchQuery
+        };
+        var firstPage = await InvoiceRepository.GetPagedAsync(
+            filter,
+            1,
+            exportPageSize);
+        var invoices = firstPage.Items.ToList();
+
+        for (var pageIndex = 2;
+             pageIndex <= firstPage.TotalPages;
+             pageIndex++)
+        {
+            var page = await InvoiceRepository.GetPagedAsync(
+                filter,
+                pageIndex,
+                exportPageSize);
+            invoices.AddRange(page.Items);
+        }
+
+        return invoices;
+    }
+
     private string GetPaymentText(PaymentType paymentType)
     {
         return paymentType switch
@@ -520,4 +636,11 @@
         decimal TotalDiscounts,
         ProfitLossResult ProfitLoss,
         PagedResult<Invoice> Invoices);
+
+    private enum ReportExportKind
+    {
+        Csv,
+        Excel,
+        Pdf
+    }
 }

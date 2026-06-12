@@ -5,6 +5,8 @@ namespace AdvancedAccounting.Modules.Core.Services;
 
 public sealed class LanguageService
 {
+    private const string LanguagePreferenceKey =
+        "advanced-accounting.language";
     private const string English = "en";
     private const string Persian = "fa";
     private const string Turkish = "tr";
@@ -18,29 +20,34 @@ public sealed class LanguageService
         ArabicTranslations = ArabicTranslationCatalog.Build();
 
     private readonly RegionService _regionService;
+    private string _currentLanguage;
 
     public LanguageService(RegionService regionService)
     {
         _regionService = regionService;
+        _currentLanguage = NormalizeLanguage(
+            ReadLanguagePreference());
         _regionService.OnRegionChanged += HandleRegionChanged;
     }
 
     public event Action? OnLanguageChanged;
 
     public string CurrentLanguage =>
-        _regionService.LanguageCode;
+        _currentLanguage;
 
     public bool IsRtl =>
-        _regionService.IsRtl;
+        CurrentLanguage is Persian or Arabic;
 
     public string Direction =>
-        _regionService.Direction;
+        IsRtl ? "rtl" : "ltr";
 
     public string FontCssClass =>
-        _regionService.FontCssClass;
+        IsRtl
+            ? "font-vazir font-sans-fa"
+            : "font-inter font-sans-en";
 
     public string FontFamily =>
-        _regionService.FontFamily;
+        IsRtl ? "Vazirmatn" : "Inter";
 
     public string CurrencySymbol =>
         _regionService.CurrencySymbol;
@@ -49,10 +56,24 @@ public sealed class LanguageService
         _regionService.CalendarType;
 
     public CultureInfo Culture =>
-        CultureInfo.GetCultureInfo(_regionService.CultureName);
+        CultureInfo.GetCultureInfo(CurrentLanguage switch
+        {
+            Persian => "fa-IR",
+            Turkish => "tr-TR",
+            Arabic => "ar-SA",
+            _ => "en-US"
+        });
 
     public string T(string key)
     {
+        if (RefactoringTranslationCatalog.TryGet(
+                key,
+                CurrentLanguage,
+                out var refactoringTranslation))
+        {
+            return refactoringTranslation;
+        }
+
         if (CommercializationTranslationCatalog.TryGet(
                 key,
                 CurrentLanguage,
@@ -129,15 +150,35 @@ public sealed class LanguageService
     public Task SetLanguageAsync(string language)
     {
         var normalizedLanguage = NormalizeLanguage(language);
-        return _regionService.SetLanguageRegionAsync(normalizedLanguage);
+
+        if (_currentLanguage == normalizedLanguage)
+        {
+            return Task.CompletedTask;
+        }
+
+        try
+        {
+            Preferences.Default.Set(
+                LanguagePreferenceKey,
+                normalizedLanguage);
+        }
+        catch
+        {
+        }
+
+        _currentLanguage = normalizedLanguage;
+        OnLanguageChanged?.Invoke();
+        return Task.CompletedTask;
     }
 
     public string FormatCurrency(decimal value)
     {
+        var convertedValue =
+            _regionService.ConvertFromBase(value);
         var format =
             $"N{_regionService.CurrencyDecimalDigits}";
-        var isNegative = value < 0;
-        var formattedValue = Math.Abs(value)
+        var isNegative = convertedValue < 0;
+        var formattedValue = Math.Abs(convertedValue)
             .ToString(format, Culture)
             .ToLocalizedDigits(CurrentLanguage);
         var localizedValue = _regionService.CurrencySymbolBeforeAmount
@@ -161,6 +202,66 @@ public sealed class LanguageService
         return value
             .ToString(format, Culture)
             .ToLocalizedDigits(CurrentLanguage);
+    }
+
+    public decimal ConvertCurrencyFromBase(decimal value)
+    {
+        return _regionService.ConvertFromBase(value);
+    }
+
+    public decimal ConvertCurrencyToBase(decimal value)
+    {
+        return _regionService.ConvertToBase(value);
+    }
+
+    public string FormatCurrencyInput(decimal baseValue)
+    {
+        return ConvertCurrencyFromBase(baseValue).ToString(
+            "0.############################",
+            CultureInfo.InvariantCulture);
+    }
+
+    public bool TryParseCurrencyInput(
+        string? input,
+        out decimal baseValue)
+    {
+        baseValue = 0m;
+
+        if (!decimal.TryParse(
+                input?.Trim().ToAsciiDigits(),
+                NumberStyles.Number,
+                CultureInfo.InvariantCulture,
+                out var displayValue) &&
+            !decimal.TryParse(
+                input?.Trim().ToAsciiDigits(),
+                NumberStyles.Number,
+                Culture,
+                out displayValue))
+        {
+            return false;
+        }
+
+        baseValue = ConvertCurrencyToBase(displayValue);
+        return true;
+    }
+
+    public string LocalizeKnownValue(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var normalized = value.Trim();
+
+        return normalized.Equals(
+                   "Main Warehouse",
+                   StringComparison.OrdinalIgnoreCase) ||
+               normalized.Contains(
+                   "انبار مرکزی",
+                   StringComparison.Ordinal)
+            ? T("MainWarehouse")
+            : normalized;
     }
 
     public string FormatDate(DateTime value, string format = "yyyy/MM/dd")
@@ -224,6 +325,20 @@ public sealed class LanguageService
     private void HandleRegionChanged()
     {
         OnLanguageChanged?.Invoke();
+    }
+
+    private static string ReadLanguagePreference()
+    {
+        try
+        {
+            return Preferences.Default.Get(
+                LanguagePreferenceKey,
+                English);
+        }
+        catch
+        {
+            return English;
+        }
     }
 
     private static string GetDateFormat(string format)

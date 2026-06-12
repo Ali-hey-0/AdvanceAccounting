@@ -13,7 +13,12 @@ public sealed class LicenseValidator(
     : ILicenseValidator
 {
     private const string KeyPrefix = "AA1";
+    private const string LocalProvisionPrefix = "LOCAL1";
+    private const string LocalProvisionDomain =
+        "AdvancedAccounting.LocalFreeLicense.v1";
     private const string LicenseFileName = "license.dat";
+    private static readonly DateTime LocalProvisionExpiration =
+        new(2099, 12, 31, 23, 59, 59, DateTimeKind.Utc);
     private const string PublicKeyPem =
         """
         -----BEGIN PUBLIC KEY-----
@@ -57,6 +62,7 @@ public sealed class LicenseValidator(
         CancellationToken cancellationToken = default)
     {
         await _stateGate.WaitAsync(cancellationToken);
+        var notifyStateChanged = false;
 
         try
         {
@@ -65,31 +71,55 @@ public sealed class LicenseValidator(
                 return;
             }
 
-            _initialized = true;
-
-            var licenseKey = await ReadStoredLicenseKeyAsync(
+            var configuration = await ReadStoredConfigurationAsync(
                 cancellationToken);
+            ValidationResult validation;
 
-            if (string.IsNullOrWhiteSpace(licenseKey))
+            if (configuration is not null)
             {
-                SetState(null, LicenseStatus.Missing);
-                return;
+                validation = IsLocalProvisionKey(
+                    configuration.LicenseKey)
+                    ? await ValidateLocalConfigurationAsync(
+                        configuration,
+                        cancellationToken)
+                    : await ValidateCoreAsync(
+                        configuration.LicenseKey,
+                        cancellationToken);
             }
-
-            var validation = await ValidateCoreAsync(
-                licenseKey,
-                cancellationToken);
-
-            if (validation.Status == LicenseStatus.Valid &&
-                validation.License is not null)
+            else
             {
-                await PersistConfigurationAsync(
-                    validation.License,
-                    licenseKey.Trim(),
-                    cancellationToken);
+                var compatibilityKey =
+                    await ReadCompatibilityLicenseKeyAsync(
+                        cancellationToken);
+
+                if (string.IsNullOrWhiteSpace(compatibilityKey))
+                {
+                    validation = await ProvisionLocalLicenseAsync(
+                        cancellationToken);
+                }
+                else
+                {
+                    validation = await ValidateCoreAsync(
+                        compatibilityKey,
+                        cancellationToken);
+
+                    if (validation.Status == LicenseStatus.Valid &&
+                        validation.License is not null)
+                    {
+                        var normalizedKey =
+                            LicenseKeyNormalizer.Normalize(
+                                compatibilityKey);
+                        await PersistConfigurationAsync(
+                            validation.License,
+                            normalizedKey,
+                            cancellationToken);
+                    }
+                }
             }
 
             SetState(validation.License, validation.Status);
+            _initialized = true;
+            notifyStateChanged = true;
         }
         catch (OperationCanceledException)
             when (cancellationToken.IsCancellationRequested)
@@ -99,13 +129,17 @@ public sealed class LicenseValidator(
         catch
         {
             SetState(null, LicenseStatus.Invalid);
+            notifyStateChanged = true;
         }
         finally
         {
             _stateGate.Release();
         }
 
-        LicenseStateChanged?.Invoke();
+        if (notifyStateChanged)
+        {
+            LicenseStateChanged?.Invoke();
+        }
     }
 
     public Task<string> GetDeviceFingerprintAsync(
@@ -120,7 +154,10 @@ public sealed class LicenseValidator(
         string licenseKey,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(licenseKey))
+        var normalizedKey =
+            LicenseKeyNormalizer.Normalize(licenseKey);
+
+        if (string.IsNullOrWhiteSpace(normalizedKey))
         {
             return new LicenseActivationResult(
                 false,
@@ -128,12 +165,23 @@ public sealed class LicenseValidator(
                 "LicenseKeyRequired");
         }
 
+        var structureError =
+            GetStructureErrorMessageKey(normalizedKey);
+
+        if (structureError is not null)
+        {
+            return new LicenseActivationResult(
+                false,
+                LicenseStatus.Invalid,
+                structureError);
+        }
+
         await _stateGate.WaitAsync(cancellationToken);
 
         try
         {
             var validation = await ValidateCoreAsync(
-                licenseKey,
+                normalizedKey,
                 cancellationToken);
 
             if (validation.Status != LicenseStatus.Valid ||
@@ -144,8 +192,6 @@ public sealed class LicenseValidator(
                     validation.Status,
                     GetMessageKey(validation.Status));
             }
-
-            var normalizedKey = licenseKey.Trim();
 
             await PersistConfigurationAsync(
                 validation.License,
@@ -175,7 +221,10 @@ public sealed class LicenseValidator(
         string licenseKey,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(licenseKey))
+        var normalizedKey =
+            LicenseKeyNormalizer.Normalize(licenseKey);
+
+        if (string.IsNullOrWhiteSpace(normalizedKey))
         {
             return new LicenseActivationResult(
                 false,
@@ -183,8 +232,19 @@ public sealed class LicenseValidator(
                 "LicenseKeyRequired");
         }
 
+        var structureError =
+            GetStructureErrorMessageKey(normalizedKey);
+
+        if (structureError is not null)
+        {
+            return new LicenseActivationResult(
+                false,
+                LicenseStatus.Invalid,
+                structureError);
+        }
+
         var validation = await ValidateCoreAsync(
-            licenseKey,
+            normalizedKey,
             cancellationToken);
 
         return new LicenseActivationResult(
@@ -200,8 +260,9 @@ public sealed class LicenseValidator(
         string licenseKey,
         CancellationToken cancellationToken)
     {
-        var segments = licenseKey
-            .Trim()
+        var normalizedKey =
+            LicenseKeyNormalizer.Normalize(licenseKey);
+        var segments = normalizedKey
             .Split(
                 '.',
                 StringSplitOptions.RemoveEmptyEntries |
@@ -265,19 +326,16 @@ public sealed class LicenseValidator(
             var localFingerprint =
                 await GetDeviceFingerprintAsync(cancellationToken);
 
-            if (!CryptographicOperations.FixedTimeEquals(
-                    Encoding.ASCII.GetBytes(
-                        license.TargetDeviceFingerprint
-                            .Trim()
-                            .ToUpperInvariant()),
-                    Encoding.ASCII.GetBytes(localFingerprint)))
+            if (!FingerprintsMatch(
+                    license.TargetDeviceFingerprint,
+                    localFingerprint))
             {
                 return new ValidationResult(
                     null,
                     LicenseStatus.DeviceMismatch);
             }
 
-            license.LicenseKey = licenseKey.Trim();
+            license.LicenseKey = normalizedKey;
 
             return new ValidationResult(
                 license,
@@ -297,23 +355,24 @@ public sealed class LicenseValidator(
         }
     }
 
-    private async Task<string?> ReadStoredLicenseKeyAsync(
+    private async Task<LicenseConfiguration?>
+        ReadStoredConfigurationAsync(
         CancellationToken cancellationToken)
     {
         await using var dbContext =
             await dbContextFactory.CreateDbContextAsync(cancellationToken);
-        var configuration = await dbContext.LicenseConfigurations
+        return await dbContext.LicenseConfigurations
             .AsNoTracking()
             .SingleOrDefaultAsync(
                 item =>
                     item.Id == LicenseConfiguration.SingletonId,
                 cancellationToken);
+    }
 
-        if (!string.IsNullOrWhiteSpace(configuration?.LicenseKey))
-        {
-            return configuration.LicenseKey;
-        }
-
+    private static async Task<string?>
+        ReadCompatibilityLicenseKeyAsync(
+            CancellationToken cancellationToken)
+    {
         if (!File.Exists(LicenseFilePath))
         {
             return null;
@@ -322,6 +381,125 @@ public sealed class LicenseValidator(
         return await File.ReadAllTextAsync(
             LicenseFilePath,
             cancellationToken);
+    }
+
+    private async Task<ValidationResult> ProvisionLocalLicenseAsync(
+        CancellationToken cancellationToken)
+    {
+        var localFingerprint =
+            await GetDeviceFingerprintAsync(cancellationToken);
+        var license = CreateLocalLicense(localFingerprint);
+        var localProvisionKey =
+            CreateLocalProvisionKey(localFingerprint);
+
+        await PersistConfigurationAsync(
+            license,
+            localProvisionKey,
+            cancellationToken);
+
+        license.LicenseKey = localProvisionKey;
+        return new ValidationResult(
+            license,
+            LicenseStatus.Valid);
+    }
+
+    private async Task<ValidationResult>
+        ValidateLocalConfigurationAsync(
+            LicenseConfiguration configuration,
+            CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(
+                configuration.DeviceFingerprint))
+        {
+            return ValidationResult.Invalid;
+        }
+
+        var localFingerprint =
+            await GetDeviceFingerprintAsync(cancellationToken);
+
+        if (!FingerprintsMatch(
+                configuration.DeviceFingerprint,
+                localFingerprint))
+        {
+            return new ValidationResult(
+                null,
+                LicenseStatus.DeviceMismatch);
+        }
+
+        var expectedKey =
+            CreateLocalProvisionKey(localFingerprint);
+
+        if (!FixedTimeTextEquals(
+                expectedKey,
+                configuration.LicenseKey))
+        {
+            return ValidationResult.Invalid;
+        }
+
+        var license = CreateLocalLicense(localFingerprint);
+        license.LicenseKey = expectedKey;
+
+        return new ValidationResult(
+            license,
+            LicenseStatus.Valid);
+    }
+
+    private static LicenseModel CreateLocalLicense(
+        string deviceFingerprint)
+    {
+        return new LicenseModel
+        {
+            Version = 1,
+            TargetDeviceFingerprint =
+                deviceFingerprint.Trim().ToUpperInvariant(),
+            LicenseType = LicenseType.Free,
+            ExpirationDate = LocalProvisionExpiration
+        };
+    }
+
+    private static string CreateLocalProvisionKey(
+        string deviceFingerprint)
+    {
+        var normalizedFingerprint =
+            deviceFingerprint.Trim().ToUpperInvariant();
+        var payload =
+            $"{LocalProvisionPrefix}.{normalizedFingerprint}";
+        var proofBytes = SHA256.HashData(
+            Encoding.UTF8.GetBytes(
+                $"{LocalProvisionDomain}|{payload}"));
+        var proof = Convert.ToHexString(proofBytes);
+
+        return $"{payload}.{proof}";
+    }
+
+    private static bool IsLocalProvisionKey(string? licenseKey)
+    {
+        return !string.IsNullOrWhiteSpace(licenseKey) &&
+               licenseKey.StartsWith(
+                   $"{LocalProvisionPrefix}.",
+                   StringComparison.Ordinal);
+    }
+
+    private static bool FingerprintsMatch(
+        string expected,
+        string actual)
+    {
+        return FixedTimeTextEquals(
+            expected.Trim().ToUpperInvariant(),
+            actual.Trim().ToUpperInvariant());
+    }
+
+    private static bool FixedTimeTextEquals(
+        string expected,
+        string actual)
+    {
+        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        var actualBytes = Encoding.UTF8.GetBytes(actual);
+
+        return expectedBytes.Length == actualBytes.Length &&
+               CryptographicOperations.FixedTimeEquals(
+                   expectedBytes,
+                   actualBytes);
     }
 
     private async Task PersistConfigurationAsync(
@@ -424,6 +602,31 @@ public sealed class LicenseValidator(
             LicenseStatus.Missing => "LicenseKeyRequired",
             _ => "LicenseInvalid"
         };
+    }
+
+    private static string? GetStructureErrorMessageKey(
+        string normalizedKey)
+    {
+        if (normalizedKey.Length == 64 &&
+            normalizedKey.All(Uri.IsHexDigit))
+        {
+            return "LicenseFingerprintNotKey";
+        }
+
+        var segments = normalizedKey.Split('.');
+
+        if (segments.Length != 3 ||
+            !string.Equals(
+                segments[0],
+                KeyPrefix,
+                StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(segments[1]) ||
+            string.IsNullOrWhiteSpace(segments[2]))
+        {
+            return "LicenseKeyStructureInvalid";
+        }
+
+        return null;
     }
 
     private static byte[] DecodeBase64Url(string input)

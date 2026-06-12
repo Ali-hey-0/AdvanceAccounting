@@ -23,8 +23,17 @@ public sealed class AuthenticationService(
     public bool IsManager =>
         CurrentUser is
         {
+            IsActive: true
+        } user &&
+        user.Role is
+            UserRole.SalesManager or
+            UserRole.Administrator;
+
+    public bool IsAdministrator =>
+        CurrentUser is
+        {
             IsActive: true,
-            Role: UserRole.SalesManager
+            Role: UserRole.Administrator
         };
 
     public async Task<bool> LoginAsync(
@@ -145,10 +154,22 @@ public sealed class AuthenticationService(
     {
         var user = RequireAuthenticatedUser();
 
-        return user.Role == UserRole.SalesManager
+        return user.Role is
+            UserRole.SalesManager or
+            UserRole.Administrator
             ? user
             : throw new UnauthorizedAccessException(
                 "This operation requires the Sales Manager role.");
+    }
+
+    public AppUser RequireAdministrator()
+    {
+        var user = RequireAuthenticatedUser();
+
+        return user.Role == UserRole.Administrator
+            ? user
+            : throw new UnauthorizedAccessException(
+                "This operation requires the Administrator role.");
     }
 
     private async Task CloseActiveAttendanceAsync(

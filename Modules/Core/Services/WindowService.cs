@@ -23,6 +23,7 @@ public sealed class WindowService(
 
 #if WINDOWS
     private const uint WmGetMinMaxInfo = 0x0024;
+    private const uint MonitorDefaultToNearest = 0x00000002;
     private const uint WmNcLButtonDown = 0x00A1;
     private const nuint HtCaption = 2;
     private const int GwlStyle = -16;
@@ -533,6 +534,35 @@ public sealed class WindowService(
             minMaxInfo.MinTrackSize.Y =
                 (int)Math.Round(NormalHeight * scale);
 
+            var monitor = MonitorFromWindow(
+                windowHandle,
+                MonitorDefaultToNearest);
+
+            if (monitor != nint.Zero)
+            {
+                var monitorInfo = new MonitorInfo
+                {
+                    Size = Marshal.SizeOf<MonitorInfo>()
+                };
+
+                if (GetMonitorInfo(monitor, ref monitorInfo))
+                {
+                    var workArea = monitorInfo.WorkArea;
+                    var monitorArea = monitorInfo.MonitorArea;
+
+                    minMaxInfo.MaxPosition.X =
+                        workArea.Left - monitorArea.Left;
+                    minMaxInfo.MaxPosition.Y =
+                        workArea.Top - monitorArea.Top;
+                    minMaxInfo.MaxSize.X =
+                        workArea.Right - workArea.Left;
+                    minMaxInfo.MaxSize.Y =
+                        workArea.Bottom - workArea.Top;
+                    minMaxInfo.MaxTrackSize =
+                        minMaxInfo.MaxSize;
+                }
+            }
+
             Marshal.StructureToPtr(
                 minMaxInfo,
                 lParam,
@@ -572,6 +602,24 @@ public sealed class WindowService(
         public NativePoint MaxTrackSize;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect MonitorArea;
+        public NativeRect WorkArea;
+        public uint Flags;
+    }
+
     [DllImport(
         "comctl32.dll",
         SetLastError = true)]
@@ -591,6 +639,19 @@ public sealed class WindowService(
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint windowHandle);
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromWindow(
+        nint windowHandle,
+        uint flags);
+
+    [DllImport(
+        "user32.dll",
+        CharSet = CharSet.Auto)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(
+        nint monitor,
+        ref MonitorInfo monitorInfo);
 
     [DllImport(
         "user32.dll",

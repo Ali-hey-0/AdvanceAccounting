@@ -4,6 +4,7 @@ using AdvancedAccounting.Modules.Core.Models;
 using AdvancedAccounting.Modules.Core.Services;
 using AdvancedAccounting.Modules.Inventory.Models;
 using Microsoft.EntityFrameworkCore;
+using AdvancedAccounting.Modules.Core.Utils;
 using System.Text.Json;
 
 namespace AdvancedAccounting.Modules.Inventory.Repositories;
@@ -260,16 +261,6 @@ public sealed class SqliteProductRepository(
             await dbContextFactory.CreateDbContextAsync(cancellationToken);
         var query = dbContext.Products.AsNoTracking();
 
-        if (!string.IsNullOrWhiteSpace(filters.SearchQuery))
-        {
-            var search = filters.SearchQuery.Trim();
-            query = query.Where(product =>
-                product.Name.Contains(search) ||
-                product.Sku.Contains(search) ||
-                product.Barcodes.Any(barcode =>
-                    barcode.Value.Contains(search)));
-        }
-
         if (filters.DateFrom.HasValue)
         {
             var dateFromUtc = ToUtcStart(filters.DateFrom.Value);
@@ -317,6 +308,44 @@ public sealed class SqliteProductRepository(
                 query.Where(product => !product.IsActive),
             _ => query
         };
+
+        if (!string.IsNullOrWhiteSpace(filters.SearchQuery))
+        {
+            var candidates = await query
+                .Include(product => product.Barcodes)
+                .Include(product => product.WarehouseStocks)
+                    .ThenInclude(stock => stock.Warehouse)
+                .ToListAsync(cancellationToken);
+            var rankedProducts = candidates
+                .Select(product => new
+                {
+                    Product = product,
+                    Score = FuzzySearch.Score(
+                        filters.SearchQuery,
+                        product.Name,
+                        product.Sku,
+                        product.Category,
+                        product.Description,
+                        string.Join(
+                            ' ',
+                            product.Barcodes.Select(
+                                barcode => barcode.Value)))
+                })
+                .Where(result => result.Score > 0)
+                .OrderByDescending(result => result.Score)
+                .ThenBy(result => result.Product.Name)
+                .Select(result => result.Product)
+                .ToList();
+
+            return PagedResult<Product>.Create(
+                rankedProducts
+                    .Skip((pageIndex - 1) * pageSize)
+                    .Take(pageSize)
+                    .ToList(),
+                rankedProducts.Count,
+                pageIndex,
+                pageSize);
+        }
 
         var totalCount = await query.CountAsync(cancellationToken);
         var products = await query

@@ -41,7 +41,7 @@
                     <circle cx="9" cy="7" r="4" />
                     <path d="M19 8v6M16 11h6" />
                 </svg>
-                @T("AddSalesperson")
+                @T("AddUser")
             </button>
         </section>
 
@@ -120,8 +120,11 @@
                             <tr>
                                 <th>@T("FullName")</th>
                                 <th>@T("Username")</th>
+                                <th>@T("Role")</th>
+                                <th>@T("HireDate")</th>
                                 <th>@T("Status")</th>
                                 <th>@T("TotalSales")</th>
+                                <th>@T("TotalWorkingHours")</th>
                                 <th>@T("AttendanceOverview")</th>
                                 <th>@T("Actions")</th>
                             </tr>
@@ -136,6 +139,11 @@
                                             @user.Username
                                         </span>
                                     </td>
+                                    <td>@GetRoleText(user.Role)</td>
+                                    <td>
+                                        @DateText(
+                                            user.CreatedAt.ToLocalTime())
+                                    </td>
                                     <td>
                                         <span class="@(user.IsActive
                                             ? "status-badge status-active"
@@ -147,6 +155,11 @@
                                     </td>
                                     <td>
                                         @Money(GetSalesTotal(user.Id))
+                                    </td>
+                                    <td>
+                                        @Number(
+                                            GetWorkingHoursTotal(user.Id),
+                                            "N2")
                                     </td>
                                     <td>
                                         <button class="text-button"
@@ -198,6 +211,15 @@
             }
             else
             {
+                <div class="attendance-total-metric"
+                     aria-label="@T("TotalWorkingHours")">
+                    <span>@T("TotalWorkingHours")</span>
+                    <strong>
+                        @Number(SelectedUserWorkingHours, "N2")
+                        <small>@T("HoursUnit")</small>
+                    </strong>
+                </div>
+
                 <div class="table-shell attendance-table-shell">
                     <table class="data-table">
                         <thead>
@@ -250,14 +272,14 @@
         <section class="modal-panel"
                  role="dialog"
                  aria-modal="true"
-                 aria-labelledby="create-salesperson-title"
+                 aria-labelledby="create-user-title"
                  @onclick:stopPropagation="true">
             <div class="modal-header">
                 <div>
                     <p class="eyebrow">@T("StaffSecurity")</p>
-                    <h2 id="create-salesperson-title"
+                    <h2 id="create-user-title"
                         class="modal-title">
-                        @T("AddSalesperson")
+                        @T("AddUser")
                     </h2>
                 </div>
                 <button class="icon-button"
@@ -270,7 +292,7 @@
                 </button>
             </div>
 
-            <EditForm Model="_form" OnValidSubmit="CreateSalespersonAsync">
+            <EditForm Model="_form" OnValidSubmit="CreateUserAsync">
                 <DataAnnotationsValidator />
 
                 <div class="form-grid">
@@ -301,6 +323,23 @@
                             @T("PasswordPolicy")
                         </small>
                     </div>
+
+                    <div class="field-group field-span-2">
+                        <label for="staff-role">@T("Role")</label>
+                        <InputSelect id="staff-role"
+                                     class="form-control-erp"
+                                     @bind-Value="_form.Role">
+                            @foreach (var role in AvailableRoles)
+                            {
+                                <option value="@role">
+                                    @GetRoleText(role)
+                                </option>
+                            }
+                        </InputSelect>
+                        <small class="field-help">
+                            @T("UserRoleHelp")
+                        </small>
+                    </div>
                 </div>
 
                 @if (!string.IsNullOrWhiteSpace(_modalErrorMessage))
@@ -322,7 +361,7 @@
                             disabled="@_isSaving">
                         @(_isSaving
                             ? T("Saving")
-                            : T("AddSalesperson"))
+                            : T("AddUser"))
                     </button>
                 </div>
             </EditForm>
@@ -334,10 +373,11 @@
     private readonly List<AppUser> _users = [];
     private readonly List<AttendanceLog> _attendanceRows = [];
     private readonly Dictionary<Guid, decimal> _salesTotals = [];
+    private readonly Dictionary<Guid, double> _workingHourTotals = [];
     private DateTime _startDate =
         new(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTime _endDate = DateTime.Today;
-    private SalespersonForm _form = new();
+    private UserForm _form = new();
     private AppUser? _selectedUser;
     private bool _isLoading = true;
     private bool _isSaving;
@@ -374,27 +414,43 @@
                     T("EndDateValidation"));
             }
 
-            var users = await UserService.GetSalespersonsAsync();
+            var users = await UserService.GetManagedUsersAsync();
             _users.Clear();
             _users.AddRange(users);
             _salesTotals.Clear();
+            _workingHourTotals.Clear();
 
             var from = _startDate.Date;
             var to = _endDate.Date.AddDays(1);
-            var salesTasks = users.Select(async user => new
+            var metricTasks = users.Select(async user =>
             {
-                user.Id,
-                Total = await SalesAnalyticsService
+                var salesTask = SalesAnalyticsService
                     .GetSalespersonTotalSalesAsync(
                         user.Id,
                         from,
-                        to)
+                        to);
+                var attendanceTask = SalesAnalyticsService
+                    .GetUserAttendanceHistoryAsync(
+                        user.Id,
+                        from,
+                        to);
+                await Task.WhenAll(salesTask, attendanceTask);
+
+                return new
+                {
+                    user.Id,
+                    Sales = await salesTask,
+                    WorkingHours = (await attendanceTask)
+                        .Sum(GetWorkingHours)
+                };
             });
-            var totals = await Task.WhenAll(salesTasks);
+            var totals = await Task.WhenAll(metricTasks);
 
             foreach (var total in totals)
             {
-                _salesTotals[total.Id] = total.Total;
+                _salesTotals[total.Id] = total.Sales;
+                _workingHourTotals[total.Id] =
+                    total.WorkingHours;
             }
 
             if (_selectedUser is not null)
@@ -430,7 +486,10 @@
 
     private void OpenCreateModal()
     {
-        _form = new SalespersonForm();
+        _form = new UserForm
+        {
+            Role = UserRole.Salesperson
+        };
         _modalErrorMessage = null;
         _isCreateModalOpen = true;
     }
@@ -444,20 +503,21 @@
         }
     }
 
-    private async Task CreateSalespersonAsync()
+    private async Task CreateUserAsync()
     {
         _isSaving = true;
         _modalErrorMessage = null;
 
         try
         {
-            var created = await UserService.CreateSalespersonAsync(
+            var created = await UserService.CreateUserAsync(
                 new AppUser
                 {
                     Username = _form.Username,
                     FullName = _form.FullName
                 },
-                _form.Password);
+                _form.Password,
+                _form.Role);
 
             if (!created)
             {
@@ -466,7 +526,7 @@
             }
 
             _isCreateModalOpen = false;
-            _successMessage = T("SalespersonCreated");
+            _successMessage = T("UserCreated");
             await LoadStaffAsync();
         }
         catch (Exception exception)
@@ -486,7 +546,7 @@
 
         try
         {
-            await UserService.TerminateSalespersonAsync(user.Id);
+            await UserService.TerminateUserAsync(user.Id);
             _successMessage = T("AccountTerminated");
             await LoadStaffAsync();
         }
@@ -522,6 +582,37 @@
         return _salesTotals.GetValueOrDefault(userId);
     }
 
+    private double GetWorkingHoursTotal(Guid userId)
+    {
+        return _workingHourTotals.GetValueOrDefault(userId);
+    }
+
+    private double SelectedUserWorkingHours =>
+        _attendanceRows.Sum(GetWorkingHours);
+
+    private IReadOnlyList<UserRole> AvailableRoles =>
+        AuthenticationService.IsAdministrator
+            ?
+            [
+                UserRole.Salesperson,
+                UserRole.SalesManager,
+                UserRole.Administrator
+            ]
+            :
+            [
+                UserRole.Salesperson
+            ];
+
+    private string GetRoleText(UserRole role)
+    {
+        return role switch
+        {
+            UserRole.Administrator => T("Administrator"),
+            UserRole.SalesManager => T("SalesManager"),
+            _ => T("StandardUser")
+        };
+    }
+
     private static double GetWorkingHours(AttendanceLog log)
     {
         return log.LogoutTime.HasValue
@@ -531,12 +622,15 @@
                 (DateTime.UtcNow - log.LoginTime).TotalHours);
     }
 
-    private sealed class SalespersonForm
+    private sealed class UserForm
     {
         public string Username { get; set; } = string.Empty;
 
         public string FullName { get; set; } = string.Empty;
 
         public string Password { get; set; } = string.Empty;
+
+        public UserRole Role { get; set; } =
+            UserRole.Salesperson;
     }
 }

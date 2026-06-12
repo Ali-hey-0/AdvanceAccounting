@@ -430,7 +430,7 @@
                                 pattern="[0-9]*([.][0-9]*)?"
                                 min="0"
                                step="0.01"
-                               value="@FormatInput(_productForm.PurchasePrice)"
+                               value="@MoneyInput(_productForm.PurchasePrice)"
                                @oninput="UpdatePurchasePrice" />
                     </div>
 
@@ -443,7 +443,7 @@
                                 pattern="[0-9]*([.][0-9]*)?"
                                 min="0"
                                step="0.01"
-                               value="@FormatInput(_productForm.RetailPrice)"
+                               value="@MoneyInput(_productForm.RetailPrice)"
                                @oninput="UpdateRetailPrice" />
                     </div>
 
@@ -474,24 +474,28 @@
 
                     <div class="field-group">
                         <label for="wholesale-price">@T("WholesalePrice")</label>
-                        <InputNumber id="wholesale-price"
-                                     class="form-control-erp"
-                                     inputmode="decimal"
-                                     pattern="[0-9]*([.][0-9]*)?"
-                                     min="0"
-                                     step="0.01"
-                                     @bind-Value="_productForm.WholesalePrice" />
+                        <input id="wholesale-price"
+                               class="form-control-erp"
+                               type="number"
+                               inputmode="decimal"
+                               pattern="[0-9]*([.][0-9]*)?"
+                               min="0"
+                               step="0.01"
+                               value="@MoneyInput(_productForm.WholesalePrice)"
+                               @oninput="UpdateWholesalePrice" />
                     </div>
 
                     <div class="field-group">
                         <label for="partner-price">@T("PartnerPrice")</label>
-                        <InputNumber id="partner-price"
-                                     class="form-control-erp"
-                                     inputmode="decimal"
-                                     pattern="[0-9]*([.][0-9]*)?"
-                                     min="0"
-                                     step="0.01"
-                                     @bind-Value="_productForm.PartnerPrice" />
+                        <input id="partner-price"
+                               class="form-control-erp"
+                               type="number"
+                               inputmode="decimal"
+                               pattern="[0-9]*([.][0-9]*)?"
+                               min="0"
+                               step="0.01"
+                               value="@MoneyInput(_productForm.PartnerPrice)"
+                               @oninput="UpdatePartnerPrice" />
                     </div>
 
                     <div class="field-group field-span-2">
@@ -523,7 +527,8 @@
                                 @foreach (var warehouse in _warehouses)
                                 {
                                     <option value="@warehouse.Id">
-                                        @warehouse.Name (@warehouse.Code)
+                                        @LocalizedValue(warehouse.Name)
+                                        (@warehouse.Code)
                                     </option>
                                 }
                             </InputSelect>
@@ -1190,7 +1195,7 @@
 
     private void UpdatePurchasePrice(ChangeEventArgs eventArgs)
     {
-        if (!TryDecimal(eventArgs.Value?.ToString(), out var value))
+        if (!TryMoneyInput(eventArgs.Value?.ToString(), out var value))
         {
             return;
         }
@@ -1201,13 +1206,35 @@
 
     private void UpdateRetailPrice(ChangeEventArgs eventArgs)
     {
-        if (!TryDecimal(eventArgs.Value?.ToString(), out var value))
+        if (!TryMoneyInput(eventArgs.Value?.ToString(), out var value))
         {
             return;
         }
 
         _productForm.RetailPrice = value;
         _productForm.IsRetailPriceManual = true;
+    }
+
+    private void UpdateWholesalePrice(ChangeEventArgs eventArgs)
+    {
+        if (TryMoneyInput(
+                eventArgs.Value?.ToString(),
+                out var value) &&
+            value >= 0m)
+        {
+            _productForm.WholesalePrice = value;
+        }
+    }
+
+    private void UpdatePartnerPrice(ChangeEventArgs eventArgs)
+    {
+        if (TryMoneyInput(
+                eventArgs.Value?.ToString(),
+                out var value) &&
+            value >= 0m)
+        {
+            _productForm.PartnerPrice = value;
+        }
     }
 
     private void UpdateMarkup(ChangeEventArgs eventArgs)

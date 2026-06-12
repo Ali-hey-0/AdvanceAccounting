@@ -20,7 +20,8 @@
                 aria-pressed="@LayoutService.IsSidebarCollapsed"
                 aria-label="@SidebarToggleLabel"
                 title="@SidebarToggleLabel"
-                @onclick="LayoutService.ToggleSidebarAsync">
+                @onclick="ToggleSidebarAsync"
+                @onpointerdown:stopPropagation="true">
             @if (LayoutService.IsSidebarCollapsed)
             {
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -159,8 +160,30 @@
             ? T("ExpandSidebar")
             : T("CollapseSidebar");
 
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        LayoutService.LayoutChanged += HandleLayoutChanged;
+    }
+
+    private async Task ToggleSidebarAsync()
+    {
+        await LayoutService.ToggleSidebarAsync();
+    }
+
     private Task NotifyNavigation()
     {
         return OnNavigate.InvokeAsync();
+    }
+
+    private void HandleLayoutChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public override void Dispose()
+    {
+        LayoutService.LayoutChanged -= HandleLayoutChanged;
+        base.Dispose();
     }
 }

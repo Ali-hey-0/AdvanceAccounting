@@ -39,10 +39,11 @@ public sealed class Product : SyncEntity
         decimal partnerPrice,
         UserRole actorRole)
     {
-        if (actorRole != UserRole.SalesManager)
+        if (actorRole is not
+            (UserRole.SalesManager or UserRole.Administrator))
         {
             throw new UnauthorizedAccessException(
-                "Only a Sales Manager can update product prices.");
+                "Only a manager can update product prices.");
         }
 
         if (purchasePrice < 0 ||

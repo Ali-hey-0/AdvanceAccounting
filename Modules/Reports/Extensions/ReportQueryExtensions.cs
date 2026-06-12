@@ -1,7 +1,9 @@
 using AdvancedAccounting.Modules.Financial.Models;
 using AdvancedAccounting.Modules.Inventory.Models;
+using AdvancedAccounting.Modules.Core.Utils;
 using AdvancedAccounting.Modules.Reports.Models;
 using AdvancedAccounting.Modules.Sales.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace AdvancedAccounting.Modules.Reports.Extensions;
 
@@ -60,12 +62,25 @@ public static class ReportQueryExtensions
 
         if (!string.IsNullOrWhiteSpace(filter.SearchQuery))
         {
-            var search = filter.SearchQuery.Trim();
-            query = query.Where(invoice =>
-                invoice.InvoiceNumber.Contains(search) ||
-                invoice.CustomerName.Contains(search) ||
-                (invoice.CustomerPhone != null &&
-                 invoice.CustomerPhone.Contains(search)));
+            foreach (var term in FuzzySearch.Tokenize(
+                         filter.SearchQuery))
+            {
+                var pattern = BuildLikePattern(term);
+                query = query.Where(invoice =>
+                    EF.Functions.Like(
+                        invoice.InvoiceNumber,
+                        pattern,
+                        "\\") ||
+                    EF.Functions.Like(
+                        invoice.CustomerName,
+                        pattern,
+                        "\\") ||
+                    (invoice.CustomerPhone != null &&
+                     EF.Functions.Like(
+                         invoice.CustomerPhone,
+                         pattern,
+                         "\\")));
+            }
         }
 
         return query;
@@ -118,10 +133,20 @@ public static class ReportQueryExtensions
 
         if (!string.IsNullOrWhiteSpace(filter.SearchQuery))
         {
-            var search = filter.SearchQuery.Trim();
-            query = query.Where(invoice =>
-                invoice.InvoiceNumber.Contains(search) ||
-                invoice.SupplierName.Contains(search));
+            foreach (var term in FuzzySearch.Tokenize(
+                         filter.SearchQuery))
+            {
+                var pattern = BuildLikePattern(term);
+                query = query.Where(invoice =>
+                    EF.Functions.Like(
+                        invoice.InvoiceNumber,
+                        pattern,
+                        "\\") ||
+                    EF.Functions.Like(
+                        invoice.SupplierName,
+                        pattern,
+                        "\\"));
+            }
         }
 
         return query;
@@ -170,12 +195,28 @@ public static class ReportQueryExtensions
 
         if (!string.IsNullOrWhiteSpace(filter.SearchQuery))
         {
-            var search = filter.SearchQuery.Trim();
-            query = query.Where(entry =>
-                entry.JournalNumber.Contains(search) ||
-                entry.AccountCode.Contains(search) ||
-                entry.AccountName.Contains(search) ||
-                entry.Description.Contains(search));
+            foreach (var term in FuzzySearch.Tokenize(
+                         filter.SearchQuery))
+            {
+                var pattern = BuildLikePattern(term);
+                query = query.Where(entry =>
+                    EF.Functions.Like(
+                        entry.JournalNumber,
+                        pattern,
+                        "\\") ||
+                    EF.Functions.Like(
+                        entry.AccountCode,
+                        pattern,
+                        "\\") ||
+                    EF.Functions.Like(
+                        entry.AccountName,
+                        pattern,
+                        "\\") ||
+                    EF.Functions.Like(
+                        entry.Description,
+                        pattern,
+                        "\\"));
+            }
         }
 
         return query;
@@ -226,11 +267,24 @@ public static class ReportQueryExtensions
 
         if (!string.IsNullOrWhiteSpace(filter.SearchQuery))
         {
-            var search = filter.SearchQuery.Trim();
-            query = query.Where(movement =>
-                movement.ReferenceNumber.Contains(search) ||
-                movement.Product.Name.Contains(search) ||
-                movement.Product.Sku.Contains(search));
+            foreach (var term in FuzzySearch.Tokenize(
+                         filter.SearchQuery))
+            {
+                var pattern = BuildLikePattern(term);
+                query = query.Where(movement =>
+                    EF.Functions.Like(
+                        movement.ReferenceNumber,
+                        pattern,
+                        "\\") ||
+                    EF.Functions.Like(
+                        movement.Product.Name,
+                        pattern,
+                        "\\") ||
+                    EF.Functions.Like(
+                        movement.Product.Sku,
+                        pattern,
+                        "\\"));
+            }
         }
 
         return query;
@@ -246,5 +300,15 @@ public static class ReportQueryExtensions
                 value,
                 DateTimeKind.Local).ToUniversalTime()
         };
+    }
+
+    private static string BuildLikePattern(string term)
+    {
+        var escapedTerm = term
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
+
+        return $"%{escapedTerm}%";
     }
 }

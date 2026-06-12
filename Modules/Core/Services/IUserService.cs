@@ -17,6 +17,12 @@ public interface IUserService
         string plainPassword,
         CancellationToken cancellationToken = default);
 
+    Task<bool> CreateUserAsync(
+        AppUser user,
+        string plainPassword,
+        UserRole role,
+        CancellationToken cancellationToken = default);
+
     Task<UserRegistrationResult> CreatePublicUserAsync(
         AppUser user,
         string plainPassword,
@@ -26,6 +32,13 @@ public interface IUserService
         Guid userId,
         CancellationToken cancellationToken = default);
 
+    Task<bool> TerminateUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<AppUser>> GetSalespersonsAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AppUser>> GetManagedUsersAsync(
         CancellationToken cancellationToken = default);
 }

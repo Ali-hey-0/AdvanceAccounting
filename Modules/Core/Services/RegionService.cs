@@ -4,10 +4,13 @@ namespace AdvancedAccounting.Modules.Core.Services;
 
 public sealed class RegionService
 {
+    public const string AccountingBaseCurrencyCode = "IRT";
+    public const string AccountingBaseCurrencySymbol = "تومان";
+
     private const string RegionPreferenceKey =
         "advanced-accounting.region";
-    private const string LegacyLanguagePreferenceKey =
-        "advanced-accounting.language";
+    private const string ExchangeRatePreferencePrefix =
+        "advanced-accounting.exchange-rate.";
 
     private static readonly IReadOnlyDictionary<
         RegionType,
@@ -23,11 +26,14 @@ public sealed class RegionService
             RegionPreferenceKey,
             string.Empty);
 
-        _currentSettings = TryParseRegion(
+        var selectedRegion = TryParseRegion(
                 savedRegion,
                 out var region)
-            ? GetProfile(region)
-            : GetProfile(GetLegacyRegion());
+            ? region
+            : RegionType.Iran;
+        _currentSettings = GetProfile(selectedRegion);
+        _currentSettings.BaseUnitsPerCurrencyUnit =
+            ReadExchangeRate(selectedRegion);
     }
 
     public event Action? OnRegionChanged;
@@ -38,26 +44,14 @@ public sealed class RegionService
     public RegionType CurrentRegion =>
         _currentSettings.Region;
 
-    public string LanguageCode =>
-        _currentSettings.LanguageCode;
-
     public string CurrencySymbol =>
         _currentSettings.CurrencySymbol;
 
-    public bool IsRtl =>
-        _currentSettings.IsRtl;
-
-    public string Direction =>
-        IsRtl ? "rtl" : "ltr";
+    public string CurrencyCode =>
+        _currentSettings.CurrencyCode;
 
     public string CalendarType =>
         _currentSettings.CalendarType;
-
-    public string FontFamily =>
-        _currentSettings.FontFamily;
-
-    public string FontCssClass =>
-        IsRtl ? "font-vazir font-sans-fa" : "font-inter font-sans-en";
 
     public string CultureName =>
         _currentSettings.CultureName;
@@ -67,6 +61,12 @@ public sealed class RegionService
 
     public bool CurrencySymbolBeforeAmount =>
         _currentSettings.CurrencySymbolBeforeAmount;
+
+    public decimal BaseUnitsPerCurrencyUnit =>
+        _currentSettings.BaseUnitsPerCurrencyUnit;
+
+    public bool IsAccountingBaseCurrencySelected =>
+        _currentSettings.Region == RegionType.Iran;
 
     public async Task SetRegionAsync(RegionType region)
     {
@@ -82,12 +82,16 @@ public sealed class RegionService
 
         try
         {
-            if (_currentSettings.Region == region)
+            var nextSettings = GetProfile(region);
+            nextSettings.BaseUnitsPerCurrencyUnit =
+                ReadExchangeRate(region);
+
+            if (_currentSettings.Region == region &&
+                _currentSettings.BaseUnitsPerCurrencyUnit ==
+                nextSettings.BaseUnitsPerCurrencyUnit)
             {
                 return;
             }
-
-            var nextSettings = GetProfile(region);
 
             Preferences.Default.Set(
                 RegionPreferenceKey,
@@ -103,9 +107,37 @@ public sealed class RegionService
         OnRegionChanged?.Invoke();
     }
 
-    public Task SetLanguageRegionAsync(string languageCode)
+    public async Task SetExchangeRateAsync(decimal exchangeRate)
     {
-        return SetRegionAsync(MapLanguageToRegion(languageCode));
+        if (IsAccountingBaseCurrencySelected)
+        {
+            exchangeRate = 1m;
+        }
+
+        if (exchangeRate <= 0m ||
+            exchangeRate > 1_000_000_000_000m)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(exchangeRate),
+                "The exchange rate must be greater than zero.");
+        }
+
+        await _transitionGate.WaitAsync();
+
+        try
+        {
+            WriteExchangeRate(
+                _currentSettings.Region,
+                exchangeRate);
+            _currentSettings.BaseUnitsPerCurrencyUnit =
+                exchangeRate;
+        }
+        finally
+        {
+            _transitionGate.Release();
+        }
+
+        OnRegionChanged?.Invoke();
     }
 
     public RegionalSettings GetSettings(RegionType region)
@@ -118,27 +150,26 @@ public sealed class RegionService
                 "The selected region is not supported.");
         }
 
-        return GetProfile(region);
+        var profile = GetProfile(region);
+        profile.BaseUnitsPerCurrencyUnit =
+            ReadExchangeRate(region);
+        return profile;
     }
 
-    public static RegionType MapLanguageToRegion(string? languageCode)
+    public decimal ConvertFromBase(decimal value)
     {
-        return NormalizeLanguage(languageCode) switch
-        {
-            "fa" => RegionType.Iran,
-            "tr" => RegionType.Turkey,
-            "ar" => RegionType.SaudiArabia,
-            _ => RegionType.Usa
-        };
+        return decimal.Round(
+            value / BaseUnitsPerCurrencyUnit,
+            Math.Max(2, CurrencyDecimalDigits),
+            MidpointRounding.AwayFromZero);
     }
 
-    private RegionType GetLegacyRegion()
+    public decimal ConvertToBase(decimal value)
     {
-        var legacyLanguage = ReadPreference(
-            LegacyLanguagePreferenceKey,
-            "en");
-
-        return MapLanguageToRegion(legacyLanguage);
+        return decimal.Round(
+            value * BaseUnitsPerCurrencyUnit,
+            2,
+            MidpointRounding.AwayFromZero);
     }
 
     private static string ReadPreference(
@@ -160,6 +191,45 @@ public sealed class RegionService
         return Profiles[region].Clone();
     }
 
+    private static decimal ReadExchangeRate(RegionType region)
+    {
+        if (region == RegionType.Iran)
+        {
+            return 1m;
+        }
+
+        var key = ExchangeRatePreferencePrefix + region;
+
+        try
+        {
+            var rawValue = Preferences.Default.Get(key, "1");
+
+            return decimal.TryParse(
+                       rawValue,
+                       System.Globalization.NumberStyles.Number,
+                       System.Globalization.CultureInfo.InvariantCulture,
+                       out var rate) &&
+                   rate > 0m
+                ? rate
+                : 1m;
+        }
+        catch
+        {
+            return 1m;
+        }
+    }
+
+    private static void WriteExchangeRate(
+        RegionType region,
+        decimal exchangeRate)
+    {
+        Preferences.Default.Set(
+            ExchangeRatePreferencePrefix + region,
+            exchangeRate.ToString(
+                "0.############################",
+                System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     private static bool TryParseRegion(
         string? value,
         out RegionType region)
@@ -171,21 +241,6 @@ public sealed class RegionService
                Profiles.ContainsKey(region);
     }
 
-    private static string NormalizeLanguage(string? languageCode)
-    {
-        if (string.IsNullOrWhiteSpace(languageCode))
-        {
-            return "en";
-        }
-
-        var separatorIndex = languageCode.IndexOfAny(['-', '_']);
-        var language = separatorIndex >= 0
-            ? languageCode[..separatorIndex]
-            : languageCode;
-
-        return language.Trim().ToLowerInvariant();
-    }
-
     private static IReadOnlyDictionary<
         RegionType,
         RegionalSettings> BuildProfiles()
@@ -195,50 +250,46 @@ public sealed class RegionService
             [RegionType.Iran] = new()
             {
                 Region = RegionType.Iran,
-                LanguageCode = "fa",
+                CurrencyCode = "IRT",
                 CurrencySymbol = "تومان",
-                IsRtl = true,
                 CalendarType = "Jalali",
-                FontFamily = "Vazirmatn",
                 CultureName = "fa-IR",
                 CurrencyDecimalDigits = 0,
-                CurrencySymbolBeforeAmount = false
+                CurrencySymbolBeforeAmount = false,
+                BaseUnitsPerCurrencyUnit = 1m
             },
             [RegionType.Usa] = new()
             {
                 Region = RegionType.Usa,
-                LanguageCode = "en",
+                CurrencyCode = "USD",
                 CurrencySymbol = "$",
-                IsRtl = false,
                 CalendarType = "Gregorian",
-                FontFamily = "Inter",
                 CultureName = "en-US",
                 CurrencyDecimalDigits = 2,
-                CurrencySymbolBeforeAmount = true
+                CurrencySymbolBeforeAmount = true,
+                BaseUnitsPerCurrencyUnit = 1m
             },
             [RegionType.Turkey] = new()
             {
                 Region = RegionType.Turkey,
-                LanguageCode = "tr",
+                CurrencyCode = "TRY",
                 CurrencySymbol = "₺",
-                IsRtl = false,
                 CalendarType = "Gregorian",
-                FontFamily = "Inter",
                 CultureName = "tr-TR",
                 CurrencyDecimalDigits = 2,
-                CurrencySymbolBeforeAmount = false
+                CurrencySymbolBeforeAmount = false,
+                BaseUnitsPerCurrencyUnit = 1m
             },
             [RegionType.SaudiArabia] = new()
             {
                 Region = RegionType.SaudiArabia,
-                LanguageCode = "ar",
+                CurrencyCode = "SAR",
                 CurrencySymbol = "ر.س",
-                IsRtl = true,
                 CalendarType = "Gregorian",
-                FontFamily = "Vazirmatn",
                 CultureName = "ar-SA",
                 CurrencyDecimalDigits = 2,
-                CurrencySymbolBeforeAmount = false
+                CurrencySymbolBeforeAmount = false,
+                BaseUnitsPerCurrencyUnit = 1m
             }
         };
     }

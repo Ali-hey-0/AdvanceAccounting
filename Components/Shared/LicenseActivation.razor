@@ -12,15 +12,15 @@
             </svg>
         </div>
         <div>
-            <p class="eyebrow">@T("SecureWorkspace")</p>
+            <p class="eyebrow">@T("LicenseRecoveryEyebrow")</p>
             <h1 id="license-activation-title" class="auth-title">
-                @T("LicenseActivation")
+                @T("LicenseRecovery")
             </h1>
         </div>
     </div>
 
     <p class="auth-subtitle">
-        @T("LicenseActivationSubtitle")
+        @T("LicenseRecoverySubtitle")
     </p>
 
     <div class="license-fingerprint-panel">
@@ -73,7 +73,28 @@
                       placeholder="@T("LicenseKeyPlaceholder")"
                       @bind="_licenseKey"
                       @bind:event="oninput"></textarea>
+            <small class="field-help">
+                @T("LicenseKeySanitized")
+            </small>
+            <div class="license-fingerprint-notice" role="note">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 11v5M12 8h.01" />
+                </svg>
+                <span>@T("FingerprintLicenseGuidance")</span>
+            </div>
         </div>
+
+        <label class="secondary-button license-file-button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+            </svg>
+            <span>@T("ImportLicenseFile")</span>
+            <InputFile class="sr-only"
+                       accept=".txt,text/plain"
+                       OnChange="LoadLicenseFileAsync" />
+        </label>
+        <small class="field-help">@T("LicenseFileHelp")</small>
 
         <button class="primary-button auth-submit"
                 type="button"
@@ -107,6 +128,23 @@
         {
             _deviceFingerprint =
                 await LicenseValidator.GetDeviceFingerprintAsync();
+
+            if (LicenseValidator.Status ==
+                LicenseStatus.DeviceMismatch)
+            {
+                _errorMessage =
+                    T("StoredLicenseDeviceMismatch");
+            }
+            else if (LicenseValidator.Status ==
+                     LicenseStatus.Expired)
+            {
+                _errorMessage = T("LicenseExpired");
+            }
+            else if (LicenseValidator.Status ==
+                     LicenseStatus.Invalid)
+            {
+                _errorMessage = T("StoredLicenseInvalid");
+            }
         }
         catch (Exception exception)
         {
@@ -127,7 +165,6 @@
                 "erpShell.resetRestoredInput",
                 _licenseKeyInput);
             _licenseKey = string.Empty;
-            _errorMessage = null;
             _successMessage = null;
             await InvokeAsync(StateHasChanged);
         }
@@ -180,5 +217,29 @@
             "erpShell.copyText",
             _deviceFingerprint);
         _errorMessage = null;
+    }
+
+    private async Task LoadLicenseFileAsync(
+        InputFileChangeEventArgs eventArgs)
+    {
+        _errorMessage = null;
+        _successMessage = null;
+
+        try
+        {
+            await using var stream = eventArgs.File.OpenReadStream(
+                maxAllowedSize: 16 * 1024);
+            using var reader = new StreamReader(
+                stream,
+                System.Text.Encoding.UTF8,
+                detectEncodingFromByteOrderMarks: true);
+            _licenseKey = LicenseKeyNormalizer.Normalize(
+                await reader.ReadToEndAsync());
+            _successMessage = T("LicenseFileLoaded");
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
     }
 }

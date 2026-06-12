@@ -18,6 +18,9 @@ public sealed class DatabaseInitializationService(
         await dbContext.Database.MigrateAsync(cancellationToken);
         await dataMigrationHelper.EnsureStockDataMigratedAsync(
             dbContext);
+        await dataMigrationHelper.EnsureAdministratorRoleAsync(
+            dbContext,
+            cancellationToken);
         await ValidateRequiredSchemaAsync(
             dbContext,
             cancellationToken);

@@ -54,7 +54,7 @@ public sealed class UserService(
             PrepareNewUser(
                 user,
                 plainPassword,
-                UserRole.SalesManager);
+                UserRole.Administrator);
             dbContext.AppUsers.Add(user);
             auditLogRepository.AddToContext(
                 dbContext,
@@ -85,14 +85,28 @@ public sealed class UserService(
         }
     }
 
-    public async Task<bool> CreateSalespersonAsync(
+    public Task<bool> CreateSalespersonAsync(
         AppUser user,
         string plainPassword,
+        CancellationToken cancellationToken = default)
+    {
+        return CreateUserAsync(
+            user,
+            plainPassword,
+            UserRole.Salesperson,
+            cancellationToken);
+    }
+
+    public async Task<bool> CreateUserAsync(
+        AppUser user,
+        string plainPassword,
+        UserRole role,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(user);
         var manager = authenticationService.RequireManager();
         ValidateUserInput(user);
+        ValidateRoleAssignment(manager, role);
 
         await using var dbContext =
             await dbContextFactory.CreateDbContextAsync(cancellationToken);
@@ -106,7 +120,7 @@ public sealed class UserService(
             PrepareNewUser(
                 user,
                 plainPassword,
-                UserRole.Salesperson);
+                role);
 
             if (await dbContext.AppUsers
                     .IgnoreQueryFilters()
@@ -121,7 +135,7 @@ public sealed class UserService(
             dbContext.AppUsers.Add(user);
             auditLogRepository.AddToContext(
                 dbContext,
-                "CREATE_SALESPERSON",
+                "CREATE_USER",
                 nameof(AppUser),
                 user.Id.ToString(),
                 JsonSerializer.Serialize(new
@@ -179,7 +193,8 @@ public sealed class UserService(
             var hasActiveManager = await dbContext.AppUsers
                 .AnyAsync(
                     item =>
-                        item.Role == UserRole.SalesManager &&
+                        (item.Role == UserRole.SalesManager ||
+                         item.Role == UserRole.Administrator) &&
                         item.IsActive,
                     cancellationToken);
 
@@ -262,11 +277,26 @@ public sealed class UserService(
         }
     }
 
-    public async Task<bool> TerminateSalespersonAsync(
+    public Task<bool> TerminateSalespersonAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return TerminateUserAsync(
+            userId,
+            cancellationToken);
+    }
+
+    public async Task<bool> TerminateUserAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
         var manager = authenticationService.RequireManager();
+
+        if (manager.Id == userId)
+        {
+            throw new InvalidOperationException(
+                "The active account cannot deactivate itself.");
+        }
 
         await using var dbContext =
             await dbContextFactory.CreateDbContextAsync(cancellationToken);
@@ -288,10 +318,11 @@ public sealed class UserService(
                 return false;
             }
 
-            if (user.Role != UserRole.Salesperson)
+            if (manager.Role == UserRole.SalesManager &&
+                user.Role != UserRole.Salesperson)
             {
-                throw new InvalidOperationException(
-                    "Only salesperson accounts can be terminated here.");
+                throw new UnauthorizedAccessException(
+                    "A Sales Manager can deactivate standard users only.");
             }
 
             if (!user.IsActive)
@@ -318,7 +349,7 @@ public sealed class UserService(
 
             auditLogRepository.AddToContext(
                 dbContext,
-                "TERMINATE_SALESPERSON",
+                "TERMINATE_USER",
                 nameof(AppUser),
                 user.Id.ToString(),
                 JsonSerializer.Serialize(new
@@ -352,6 +383,32 @@ public sealed class UserService(
             .AsNoTracking()
             .Where(user => user.Role == UserRole.Salesperson)
             .OrderByDescending(user => user.IsActive)
+            .ThenBy(user => user.FullName)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<AppUser>> GetManagedUsersAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var manager = authenticationService.RequireManager();
+
+        await using var dbContext =
+            await dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var query = dbContext.AppUsers
+            .AsNoTracking()
+            .AsQueryable();
+
+        if (manager.Role == UserRole.SalesManager)
+        {
+            query = query.Where(user =>
+                user.Role == UserRole.Salesperson ||
+                user.Id == manager.Id);
+        }
+
+        return await query
+            .OrderByDescending(user => user.IsActive)
+            .ThenBy(user => user.Role)
             .ThenBy(user => user.FullName)
             .ToListAsync(cancellationToken);
     }
@@ -402,6 +459,24 @@ public sealed class UserService(
             throw new ArgumentException(
                 "Email address is invalid.",
                 nameof(user.Email));
+        }
+    }
+
+    private static void ValidateRoleAssignment(
+        AppUser actor,
+        UserRole requestedRole)
+    {
+        if (!Enum.IsDefined(requestedRole))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(requestedRole));
+        }
+
+        if (actor.Role == UserRole.SalesManager &&
+            requestedRole != UserRole.Salesperson)
+        {
+            throw new UnauthorizedAccessException(
+                "A Sales Manager can create standard users only.");
         }
     }
 

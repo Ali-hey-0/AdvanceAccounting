@@ -109,48 +109,7 @@
                             </strong>
                         </div>
 
-                        <div class="session-user">
-                            <span>
-                                @AuthenticationService.CurrentUser?.FullName
-                            </span>
-                            <small>
-                                @(AuthenticationService.IsManager
-                                    ? T("SalesManager")
-                                    : T("Salesperson"))
-                            </small>
-                        </div>
-
-                        <button class="icon-button"
-                                type="button"
-                                aria-label="@T("Logout")"
-                                title="@T("Logout")"
-                                @onclick="LogoutAsync">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M10 17l5-5-5-5M15 12H3M14 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5" />
-                            </svg>
-                        </button>
-
-                        <LanguageDropdown />
-
-                        <button class="icon-button"
-                                type="button"
-                                aria-label="@T("ToggleTheme")"
-                                title="@T("ToggleTheme")"
-                                @onclick="ToggleThemeAsync">
-                            @if (IsDarkTheme)
-                            {
-                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                    <circle cx="12" cy="12" r="4" />
-                                    <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41" />
-                                </svg>
-                            }
-                            else
-                            {
-                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                    <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z" />
-                                </svg>
-                            }
-                        </button>
+                        <ProfileMenu />
                     </div>
                 </header>
 
@@ -223,9 +182,6 @@
     private DateTime? _dismissedLicenseExpiration;
     private int _renderPending;
     private bool _disposed;
-
-    private bool IsDarkTheme =>
-        ThemeService.CurrentTheme.Id is "dark" or "midnight";
 
     private int LicenseDaysRemaining
     {
@@ -328,16 +284,6 @@
     private void CloseSidebar()
     {
         _isSidebarOpen = false;
-    }
-
-    private Task ToggleThemeAsync()
-    {
-        return ThemeService.ToggleLightDarkAsync();
-    }
-
-    private Task LogoutAsync()
-    {
-        return AuthenticationService.LogoutAsync();
     }
 
     private void HandleLayoutChanged()

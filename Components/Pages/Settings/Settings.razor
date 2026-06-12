@@ -33,12 +33,12 @@
         </div>
     }
 
-    <section class="panel region-settings-panel">
+    <section class="panel compact-settings-panel">
         <div class="region-settings-heading">
             <div>
                 <p class="eyebrow">@T("ActiveRegion")</p>
-                <h2>@T("RegionalConfiguration")</h2>
-                <p>@T("RegionalConfigurationDescription")</p>
+                <h2>@T("RegionAndCurrency")</h2>
+                <p>@T("RegionCurrencyDescription")</p>
             </div>
             <span class="region-active-badge">
                 @T(GetRegionTranslationKey(
@@ -46,74 +46,132 @@
             </span>
         </div>
 
-        <div class="region-grid">
-            @foreach (var region in RegionOptions)
-            {
-                var settings = RegionService.GetSettings(region);
-                var isActive =
-                    RegionService.CurrentRegion == region;
+        <div class="currency-exchange-layout">
+            <article class="currency-exchange-card currency-base-card">
+                <header class="currency-box-heading">
+                    <span class="currency-box-index">1</span>
+                    <div>
+                        <h3>@T("DisplayCurrencySelection")</h3>
+                        <p>@T("DisplayCurrencyDescription")</p>
+                    </div>
+                </header>
 
-                <button class="@GetRegionOptionClass(isActive)"
-                        type="button"
-                        disabled="@_isRegionWorking"
-                        aria-pressed="@isActive"
-                        @onclick="() => ChangeRegionAsync(region)">
-                    <span class="region-option-header">
-                        <span class="region-monogram">
-                            @GetRegionMonogram(region)
-                        </span>
-                        <span class="region-option-title">
-                            <strong>
-                                @T(GetRegionTranslationKey(region))
-                            </strong>
-                            <small>
-                                @GetRegionNativeName(region)
-                            </small>
-                        </span>
-                        @if (isActive)
+                <div class="field-group currency-select-field">
+                    <label for="region-selector">@T("SelectRegion")</label>
+                    <select id="region-selector"
+                            class="form-control-erp currency-select-control"
+                            value="@RegionService.CurrentRegion"
+                            disabled="@_isRegionWorking"
+                            @onchange="ChangeRegionAsync">
+                        @foreach (var region in RegionOptions)
                         {
-                            <span class="region-check"
-                                  aria-label="@T("ActiveRegion")">
-                                <svg viewBox="0 0 24 24"
-                                     aria-hidden="true">
-                                    <path d="m5 12 4 4L19 6" />
-                                </svg>
-                            </span>
+                            var settings =
+                                RegionService.GetSettings(region);
+                            <option value="@region">
+                                @T(GetRegionTranslationKey(region))
+                                &middot; @settings.CurrencyCode
+                                (@settings.CurrencySymbol)
+                            </option>
                         }
-                    </span>
+                    </select>
+                </div>
 
-                    <span class="region-meta-grid">
-                        <span>
-                            <small>@T("Currency")</small>
-                            <strong>@settings.CurrencySymbol</strong>
-                        </span>
-                        <span>
-                            <small>@T("Calendar")</small>
-                            <strong>
-                                @T(settings.CalendarType)
-                            </strong>
-                        </span>
-                        <span>
-                            <small>@T("Direction")</small>
-                            <strong>
-                                @T(settings.IsRtl ? "Rtl" : "Ltr")
-                            </strong>
-                        </span>
-                        <span>
-                            <small>@T("Typography")</small>
-                            <strong>@settings.FontFamily</strong>
-                        </span>
+                <div class="currency-identity">
+                    <span class="currency-symbol-mark">
+                        @RegionService.CurrencySymbol
                     </span>
-                </button>
-            }
+                    <div>
+                        <strong>@RegionService.CurrencyCode</strong>
+                        <small>
+                            @T(GetRegionTranslationKey(
+                                RegionService.CurrentRegion))
+                        </small>
+                    </div>
+                    <span class="currency-calendar-chip">
+                        @T(RegionService.CalendarType)
+                    </span>
+                </div>
+
+                <div class="accounting-base-note">
+                    <span>@T("AccountingBaseCurrency")</span>
+                    <strong dir="ltr">
+                        @RegionService.AccountingBaseCurrencyCode
+                        &middot; @T("TomanCurrencyName")
+                    </strong>
+                </div>
+            </article>
+
+            <article class="currency-exchange-card currency-target-card">
+                <header class="currency-box-heading">
+                    <span class="currency-box-index">2</span>
+                    <div>
+                        <h3>@T("ExchangeRateDefinition")</h3>
+                        <p>@T("ExchangeRateDefinitionDescription")</p>
+                    </div>
+                </header>
+
+                <div class="currency-equation"
+                     dir="ltr">
+                    <span class="currency-equation-token">
+                        1 @RegionService.CurrencyCode
+                    </span>
+                    <span class="currency-equation-sign">=</span>
+                    <input id="exchange-rate"
+                           class="form-control-erp currency-rate-control"
+                           type="text"
+                           inputmode="decimal"
+                           autocomplete="off"
+                           disabled="@RegionService.IsAccountingBaseCurrencySelected"
+                           aria-label="@T("ExchangeRate")"
+                           value="@_exchangeRateText"
+                           @oninput="UpdateExchangeRateText"
+                           @onblur="NormalizeExchangeRateText" />
+                    <span class="currency-equation-unit">
+                        @T("TomanCurrencyName")
+                    </span>
+                </div>
+
+                <div class="currency-rate-readable">
+                    <span>@T("ReadableRate")</span>
+                    <strong>@GetReadableRate()</strong>
+                </div>
+
+                <div class="currency-preview-grid">
+                    <div class="currency-preview">
+                        <span>@T("DirectConversion")</span>
+                        <strong dir="ltr">
+                            @GetDirectConversionPreview()
+                        </strong>
+                    </div>
+                    <div class="currency-preview">
+                        <span>@T("ReverseConversion")</span>
+                        <strong dir="ltr">
+                            @GetReverseConversionPreview()
+                        </strong>
+                    </div>
+                </div>
+
+                <div class="currency-target-actions">
+                    <small class="field-help">
+                        @GetExchangeRateHelp()
+                    </small>
+                    <button class="primary-button bounded-button"
+                            type="button"
+                            disabled="@(_isRegionWorking ||
+                                RegionService.IsAccountingBaseCurrencySelected)"
+                            @onclick="SaveExchangeRateAsync">
+                        @T("SaveExchangeRate")
+                    </button>
+                </div>
+            </article>
         </div>
     </section>
 
-    <section class="panel theme-gallery-panel">
+    <section class="panel compact-settings-panel">
         <div class="theme-gallery-heading">
             <div>
                 <p class="eyebrow">@T("ActiveTheme")</p>
-                <h2>@T("ThemeGallery")</h2>
+                <h2>@T("ThemePicker")</h2>
                 <p>@T("ThemeGalleryDescription")</p>
             </div>
             <span class="theme-active-badge">
@@ -122,77 +180,39 @@
             </span>
         </div>
 
-        <div class="theme-gallery-grid">
-            @foreach (var theme in ThemeService.Themes)
-            {
-                var isActive =
-                    ThemeService.CurrentTheme.Id == theme.Id;
-                var isLocked =
-                    !ThemeService.IsThemeAvailable(theme);
+        <div class="theme-dropdown-layout">
+            <div class="field-group">
+                <label for="theme-selector">@T("SelectTheme")</label>
+                <select id="theme-selector"
+                        class="form-control-erp compact-control"
+                        value="@ThemeService.CurrentTheme.Id"
+                        disabled="@_isThemeWorking"
+                        @onchange="ChangeThemeAsync">
+                    @foreach (var theme in ThemeService.Themes)
+                    {
+                        var isLocked =
+                            !ThemeService.IsThemeAvailable(theme);
+                        <option value="@theme.Id"
+                                disabled="@isLocked">
+                            @T(GetThemeTranslationKey(theme.Id))
+                            &middot; @(theme.IsPremium
+                                ? T("PremiumTheme")
+                                : T("FreeTheme"))
+                        </option>
+                    }
+                </select>
+            </div>
 
-                <button class="@GetThemeCardClass(isActive, isLocked)"
-                        type="button"
-                        disabled="@(_isThemeWorking || isLocked)"
-                        aria-pressed="@isActive"
-                        title="@(isLocked
-                            ? T("PremiumLicenseRequired")
-                            : null)"
-                        @onclick="() => ChangeThemeAsync(theme)">
-                    <span class="theme-preview"
-                          style="@GetThemePreviewStyle(theme)">
-                        <span class="theme-preview-sidebar"></span>
-                        <span class="theme-preview-content">
-                            <span></span>
-                            <span></span>
-                            <span></span>
-                        </span>
-                    </span>
-
-                    <span class="theme-card-copy">
-                        <span>
-                            <strong>
-                                @T(GetThemeTranslationKey(theme.Id))
-                            </strong>
-                            <small>
-                                @(theme.IsPremium
-                                    ? T("PremiumTheme")
-                                    : T("FreeTheme"))
-                            </small>
-                        </span>
-                        @if (isActive)
-                        {
-                            <span class="theme-check"
-                                  aria-label="@T("ActiveTheme")">
-                                <svg viewBox="0 0 24 24"
-                                     aria-hidden="true">
-                                    <path d="m5 12 4 4L19 6" />
-                                </svg>
-                            </span>
-                        }
-                        else if (isLocked)
-                        {
-                            <span class="theme-lock"
-                                  aria-label="@T("PremiumLicenseRequired")">
-                                <svg viewBox="0 0 24 24"
-                                     aria-hidden="true">
-                                    <rect x="5" y="10"
-                                          width="14" height="10"
-                                          rx="2" />
-                                    <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-                                </svg>
-                            </span>
-                        }
-                    </span>
-
-                    <span class="theme-swatches"
-                          aria-hidden="true">
-                        <span style="@GetSwatchStyle(theme.PrimaryColor)"></span>
-                        <span style="@GetSwatchStyle(theme.BgColor)"></span>
-                        <span style="@GetSwatchStyle(theme.SurfaceColor)"></span>
-                        <span style="@GetSwatchStyle(theme.TextColor)"></span>
-                    </span>
-                </button>
+            @{
+                var activeTheme = ThemeService.CurrentTheme;
             }
+            <div class="theme-inline-preview"
+                 style="@GetThemePreviewStyle(activeTheme)">
+                <span style="@GetSwatchStyle(activeTheme.PrimaryColor)"></span>
+                <span style="@GetSwatchStyle(activeTheme.BgColor)"></span>
+                <span style="@GetSwatchStyle(activeTheme.SurfaceColor)"></span>
+                <span style="@GetSwatchStyle(activeTheme.TextColor)"></span>
+            </div>
         </div>
     </section>
 
@@ -332,10 +352,18 @@
 
     <section class="panel database-location-panel">
         <div>
-            <p class="panel-title">@T("ActiveDatabaseLocation")</p>
-            <p class="panel-subtitle">@T("DatabaseLocationDescription")</p>
+            <p class="panel-title">@T("DatabaseStorageProtected")</p>
+            <p class="panel-subtitle">
+                @T("DatabaseStorageProtectedDescription")
+            </p>
         </div>
-        <code>@BackupService.DatabasePath</code>
+        <span class="protected-storage-badge">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="5" y="10" width="14" height="10" rx="2" />
+                <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+            </svg>
+            @T("OfflineReady")
+        </span>
     </section>
 </div>
 
@@ -349,6 +377,7 @@
     ];
 
     private string _targetPath = string.Empty;
+    private string _exchangeRateText = "1";
     private string? _successMessage;
     private string? _errorMessage;
     private PrintPaperSize _printPaperSize =
@@ -364,16 +393,25 @@
     {
         base.OnInitialized();
         _targetPath = BackupService.GetDefaultBackupPath();
+        SetExchangeRateText();
     }
 
-    private async Task ChangeRegionAsync(RegionType region)
+    private async Task ChangeRegionAsync(ChangeEventArgs eventArgs)
     {
+        if (!Enum.TryParse<RegionType>(
+                eventArgs.Value?.ToString(),
+                out var region))
+        {
+            return;
+        }
+
         ClearMessages();
         _isRegionWorking = true;
 
         try
         {
             await RegionService.SetRegionAsync(region);
+            SetExchangeRateText();
             _successMessage = T("RegionUpdated");
         }
         catch (Exception exception)
@@ -387,8 +425,19 @@
         }
     }
 
-    private async Task ChangeThemeAsync(ThemeDefinition theme)
+    private async Task ChangeThemeAsync(ChangeEventArgs eventArgs)
     {
+        var theme = ThemeService.Themes.FirstOrDefault(item =>
+            item.Id.Equals(
+                eventArgs.Value?.ToString(),
+                StringComparison.OrdinalIgnoreCase));
+
+        if (theme is null ||
+            !ThemeService.IsThemeAvailable(theme))
+        {
+            return;
+        }
+
         ClearMessages();
         _isThemeWorking = true;
 
@@ -408,18 +457,227 @@
         }
     }
 
-    private static string GetThemeCardClass(
-        bool isActive,
-        bool isLocked)
+    private void UpdateExchangeRateText(ChangeEventArgs eventArgs)
     {
-        if (isActive)
+        var input = eventArgs.Value?.ToString() ?? string.Empty;
+
+        _exchangeRateText = TryParseExchangeRate(
+                input,
+                out var exchangeRate)
+            ? FormatExchangeRateInput(exchangeRate)
+            : input;
+    }
+
+    private void NormalizeExchangeRateText()
+    {
+        if (TryParseExchangeRate(
+                _exchangeRateText,
+                out var exchangeRate))
         {
-            return "theme-card is-active";
+            _exchangeRateText =
+                FormatExchangeRateInput(exchangeRate);
+        }
+    }
+
+    private async Task SaveExchangeRateAsync()
+    {
+        ClearMessages();
+
+        if (!TryParseExchangeRate(
+                _exchangeRateText,
+                out var exchangeRate) ||
+            exchangeRate <= 0m)
+        {
+            _errorMessage = T("InvalidExchangeRate");
+            return;
         }
 
-        return isLocked
-            ? "theme-card is-locked"
-            : "theme-card";
+        _isRegionWorking = true;
+
+        try
+        {
+            await RegionService.SetExchangeRateAsync(exchangeRate);
+            SetExchangeRateText();
+            _successMessage = T("ExchangeRateUpdated");
+        }
+        catch (Exception exception)
+        {
+            _errorMessage =
+                $"{T("InvalidExchangeRate")} {exception.Message}";
+        }
+        finally
+        {
+            _isRegionWorking = false;
+        }
+    }
+
+    private void SetExchangeRateText()
+    {
+        _exchangeRateText = FormatExchangeRateInput(
+            RegionService.BaseUnitsPerCurrencyUnit);
+    }
+
+    private string GetDirectConversionPreview()
+    {
+        if (!TryGetCurrentExchangeRate(out var exchangeRate))
+        {
+            return T("InvalidExchangeRate");
+        }
+
+        return
+            $"{Number(1m, "N0")} {RegionService.CurrencyCode} = " +
+            $"{FormatBaseCurrency(exchangeRate)}";
+    }
+
+    private string GetReverseConversionPreview()
+    {
+        if (!TryGetCurrentExchangeRate(out var exchangeRate))
+        {
+            return T("InvalidExchangeRate");
+        }
+
+        const decimal basePreviewAmount = 1_000_000m;
+        var convertedValue = decimal.Round(
+            basePreviewAmount / exchangeRate,
+            Math.Max(2, RegionService.CurrencyDecimalDigits),
+            MidpointRounding.AwayFromZero);
+        var formattedValue = Number(
+            convertedValue,
+            $"N{RegionService.CurrencyDecimalDigits}");
+        var targetValue = RegionService.CurrencySymbolBeforeAmount
+            ? $"{RegionService.CurrencySymbol}{formattedValue}"
+            : $"{formattedValue} {RegionService.CurrencySymbol}";
+
+        return $"{FormatBaseCurrency(basePreviewAmount)} = {targetValue}";
+    }
+
+    private string GetReadableRate()
+    {
+        if (!TryGetCurrentExchangeRate(out var exchangeRate))
+        {
+            return T("InvalidExchangeRate");
+        }
+
+        var (scaledValue, unitKey) = exchangeRate switch
+        {
+            >= 1_000_000_000m =>
+                (exchangeRate / 1_000_000_000m, "Billion"),
+            >= 1_000_000m =>
+                (exchangeRate / 1_000_000m, "Million"),
+            >= 1_000m =>
+                (exchangeRate / 1_000m, "Thousand"),
+            _ => (exchangeRate, string.Empty)
+        };
+
+        var scaledText = Number(
+            scaledValue,
+            scaledValue == decimal.Truncate(scaledValue)
+                ? "N0"
+                : "N2");
+        var unitText = string.IsNullOrEmpty(unitKey)
+            ? string.Empty
+            : $" {T(unitKey)}";
+
+        return string.Format(
+            T("ReadableRateValue"),
+            $"{Number(1m, "N0")} {RegionService.CurrencyCode}",
+            $"{scaledText}{unitText} {T("TomanCurrencyName")}");
+    }
+
+    private string GetExchangeRateHelp()
+    {
+        if (RegionService.IsAccountingBaseCurrencySelected)
+        {
+            return T("BaseCurrencyRateFixed");
+        }
+
+        return string.Format(
+            T("ExchangeRateExample"),
+            RegionService.CurrencyCode,
+            Number(200_000m, "N0"));
+    }
+
+    private string FormatBaseCurrency(decimal value)
+    {
+        return
+            $"{Number(value, GetExchangeRateNumberFormat(value))} " +
+            T("TomanCurrencyName");
+    }
+
+    private string FormatExchangeRateInput(decimal value)
+    {
+        return Number(value, GetExchangeRateNumberFormat(value));
+    }
+
+    private bool TryGetCurrentExchangeRate(out decimal exchangeRate)
+    {
+        return TryParseExchangeRate(
+                   _exchangeRateText,
+                   out exchangeRate) &&
+               exchangeRate > 0m;
+    }
+
+    private bool TryParseExchangeRate(
+        string? input,
+        out decimal exchangeRate)
+    {
+        var normalizedInput = NormalizeNumericDigits(input)
+            .Replace(
+                "٬",
+                LanguageService.Culture.NumberFormat
+                    .NumberGroupSeparator,
+                StringComparison.Ordinal)
+            .Replace(
+                "٫",
+                LanguageService.Culture.NumberFormat
+                    .NumberDecimalSeparator,
+                StringComparison.Ordinal);
+
+        return decimal.TryParse(
+                   normalizedInput,
+                   System.Globalization.NumberStyles.Number,
+                   LanguageService.Culture,
+                   out exchangeRate) ||
+               decimal.TryParse(
+                   normalizedInput,
+                   System.Globalization.NumberStyles.Number,
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   out exchangeRate);
+    }
+
+    private static string NormalizeNumericDigits(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return string.Empty;
+        }
+
+        return new string(input
+            .Trim()
+            .Select(character => character switch
+            {
+                '۰' or '٠' => '0',
+                '۱' or '١' => '1',
+                '۲' or '٢' => '2',
+                '۳' or '٣' => '3',
+                '۴' or '٤' => '4',
+                '۵' or '٥' => '5',
+                '۶' or '٦' => '6',
+                '۷' or '٧' => '7',
+                '۸' or '٨' => '8',
+                '۹' or '٩' => '9',
+                _ => character
+            })
+            .Where(character =>
+                !char.IsWhiteSpace(character))
+            .ToArray());
+    }
+
+    private static string GetExchangeRateNumberFormat(decimal value)
+    {
+        return value == decimal.Truncate(value)
+            ? "N0"
+            : "#,##0.############################";
     }
 
     private static string GetThemeTranslationKey(string themeId)
@@ -450,13 +708,6 @@
         return $"background-color:{color};";
     }
 
-    private static string GetRegionOptionClass(bool isActive)
-    {
-        return isActive
-            ? "region-option is-active"
-            : "region-option";
-    }
-
     private static string GetRegionTranslationKey(
         RegionType region)
     {
@@ -470,30 +721,6 @@
                 nameof(region),
                 region,
                 "Unsupported region.")
-        };
-    }
-
-    private static string GetRegionMonogram(RegionType region)
-    {
-        return region switch
-        {
-            RegionType.Iran => "IR",
-            RegionType.Usa => "US",
-            RegionType.Turkey => "TR",
-            RegionType.SaudiArabia => "SA",
-            _ => "--"
-        };
-    }
-
-    private static string GetRegionNativeName(RegionType region)
-    {
-        return region switch
-        {
-            RegionType.Iran => "ایران",
-            RegionType.Usa => "United States",
-            RegionType.Turkey => "Türkiye",
-            RegionType.SaudiArabia => "المملكة العربية السعودية",
-            _ => region.ToString()
         };
     }
 
