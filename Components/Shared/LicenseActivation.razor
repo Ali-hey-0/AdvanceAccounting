@@ -1,0 +1,184 @@
+@inherits LocalizedComponentBase
+@inject ILicenseValidator LicenseValidator
+@inject IJSRuntime JsRuntime
+
+<section class="auth-card license-activation-card"
+         aria-labelledby="license-activation-title">
+    <div class="auth-brand">
+        <div class="brand-mark license-brand-mark">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="3" />
+                <path d="M8 10h8M8 14h5" />
+            </svg>
+        </div>
+        <div>
+            <p class="eyebrow">@T("SecureWorkspace")</p>
+            <h1 id="license-activation-title" class="auth-title">
+                @T("LicenseActivation")
+            </h1>
+        </div>
+    </div>
+
+    <p class="auth-subtitle">
+        @T("LicenseActivationSubtitle")
+    </p>
+
+    <div class="license-fingerprint-panel">
+        <div>
+            <span>@T("DeviceFingerprint")</span>
+            @if (_isLoadingFingerprint)
+            {
+                <strong>@T("Loading")</strong>
+            }
+            else
+            {
+                <code>@_deviceFingerprint</code>
+            }
+        </div>
+        <button class="secondary-button"
+                type="button"
+                disabled="@(_isLoadingFingerprint ||
+                            string.IsNullOrWhiteSpace(_deviceFingerprint))"
+                @onclick="CopyFingerprintAsync">
+            @T("CopyFingerprint")
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <div class="alert alert-success" role="status">
+            <span>@_successMessage</span>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-error" role="alert">
+            <span>@_errorMessage</span>
+        </div>
+    }
+
+    <div class="auth-form">
+        <div class="field-group">
+            <label for="@_licenseInputId">@T("LicenseKey")</label>
+            <textarea id="@_licenseInputId"
+                      name="@_licenseInputName"
+                      @ref="_licenseKeyInput"
+                      class="form-control-erp license-key-input"
+                      rows="4"
+                      autocomplete="new-password"
+                      autocapitalize="off"
+                      data-form-type="other"
+                      spellcheck="false"
+                      placeholder="@T("LicenseKeyPlaceholder")"
+                      @bind="_licenseKey"
+                      @bind:event="oninput"></textarea>
+        </div>
+
+        <button class="primary-button auth-submit"
+                type="button"
+                disabled="@(_isActivating || _isLoadingFingerprint)"
+                @onclick="ActivateAsync">
+            @(_isActivating
+                ? T("ActivatingLicense")
+                : T("ActivateLicense"))
+        </button>
+    </div>
+</section>
+
+@code {
+    private string _licenseKey = string.Empty;
+    private ElementReference _licenseKeyInput;
+    private readonly string _licenseInputId =
+        $"license-key-{Guid.NewGuid():N}";
+    private readonly string _licenseInputName =
+        $"advanced-accounting-license-{Guid.NewGuid():N}";
+    private string _deviceFingerprint = string.Empty;
+    private string? _errorMessage;
+    private string? _successMessage;
+    private bool _isLoadingFingerprint = true;
+    private bool _isActivating;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        try
+        {
+            _deviceFingerprint =
+                await LicenseValidator.GetDeviceFingerprintAsync();
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isLoadingFingerprint = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(
+        bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JsRuntime.InvokeVoidAsync(
+                "erpShell.resetRestoredInput",
+                _licenseKeyInput);
+            _licenseKey = string.Empty;
+            _errorMessage = null;
+            _successMessage = null;
+            await InvokeAsync(StateHasChanged);
+        }
+
+        await base.OnAfterRenderAsync(firstRender);
+    }
+
+    private async Task ActivateAsync()
+    {
+        if (_isActivating)
+        {
+            return;
+        }
+
+        _isActivating = true;
+        _errorMessage = null;
+        _successMessage = null;
+
+        try
+        {
+            var result = await LicenseValidator.ActivateAsync(
+                _licenseKey);
+
+            if (!result.IsSuccess)
+            {
+                _errorMessage = T(result.MessageKey);
+                return;
+            }
+
+            _successMessage = T(result.MessageKey);
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isActivating = false;
+        }
+    }
+
+    private async Task CopyFingerprintAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_deviceFingerprint))
+        {
+            return;
+        }
+
+        await JsRuntime.InvokeVoidAsync(
+            "erpShell.copyText",
+            _deviceFingerprint);
+        _errorMessage = null;
+    }
+}

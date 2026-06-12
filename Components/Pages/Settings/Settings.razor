@@ -127,11 +127,16 @@
             {
                 var isActive =
                     ThemeService.CurrentTheme.Id == theme.Id;
+                var isLocked =
+                    !ThemeService.IsThemeAvailable(theme);
 
-                <button class="@GetThemeCardClass(isActive)"
+                <button class="@GetThemeCardClass(isActive, isLocked)"
                         type="button"
-                        disabled="@_isThemeWorking"
+                        disabled="@(_isThemeWorking || isLocked)"
                         aria-pressed="@isActive"
+                        title="@(isLocked
+                            ? T("PremiumLicenseRequired")
+                            : null)"
                         @onclick="() => ChangeThemeAsync(theme)">
                     <span class="theme-preview"
                           style="@GetThemePreviewStyle(theme)">
@@ -164,6 +169,19 @@
                                 </svg>
                             </span>
                         }
+                        else if (isLocked)
+                        {
+                            <span class="theme-lock"
+                                  aria-label="@T("PremiumLicenseRequired")">
+                                <svg viewBox="0 0 24 24"
+                                     aria-hidden="true">
+                                    <rect x="5" y="10"
+                                          width="14" height="10"
+                                          rx="2" />
+                                    <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                                </svg>
+                            </span>
+                        }
                     </span>
 
                     <span class="theme-swatches"
@@ -177,6 +195,8 @@
             }
         </div>
     </section>
+
+    <LicenseSettings />
 
     <div class="settings-tools-grid">
         <section class="panel settings-card">
@@ -388,10 +408,17 @@
         }
     }
 
-    private static string GetThemeCardClass(bool isActive)
+    private static string GetThemeCardClass(
+        bool isActive,
+        bool isLocked)
     {
-        return isActive
-            ? "theme-card is-active"
+        if (isActive)
+        {
+            return "theme-card is-active";
+        }
+
+        return isLocked
+            ? "theme-card is-locked"
             : "theme-card";
     }
 
@@ -542,8 +569,8 @@
 
         try
         {
-            var exportedPath = await Task.Run(
-                () => BackupService.ExportBackup(_targetPath));
+            var exportedPath = await BackupService.ExportBackupAsync(
+                _targetPath);
 
             _targetPath = exportedPath;
             _successMessage = string.Format(
@@ -592,8 +619,7 @@
                 await sourceStream.CopyToAsync(targetStream);
             }
 
-            await Task.Run(
-                () => BackupService.RestoreBackup(temporaryPath));
+            await BackupService.RestoreBackupAsync(temporaryPath);
 
             _successMessage = T("BackupRestored");
             _restoreConfirmed = false;

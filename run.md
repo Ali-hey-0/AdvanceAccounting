@@ -1,27 +1,28 @@
-# Final Validation, Database Update, And Windows Publish
+# Final Windows Migration, Licensing, Build, And Publish
 
-The consolidated migration
-`20260611164522_ProductionHardeningRbacSeedingAndProductMedia` already exists.
-Do not create it again. The final UI/performance polish was intentionally not
-built inside the Codex thread, so the following commands are the authoritative
-local validation and deployment sequence.
+Validated on June 12, 2026:
 
-Open PowerShell in the project directory:
+- Windows Release build: zero warnings and zero errors.
+- iOS Debug build: zero warnings and zero errors.
+- MacCatalyst Debug build: zero warnings and zero errors.
+- License issuer Release build: zero warnings and zero errors.
+- EF Core: no pending model changes.
+- Latest migration:
+  `20260612090746_AddPublicSignupAndLicenseConfiguration`.
+- Signed Free/Premium activation and live WebView checks passed.
+
+Do not create another migration for the current source. Apply the existing
+pending migration before publishing.
+
+## 1. Restore And Validate
 
 ```powershell
 cd "C:\Users\WebVajhegan\Desktop\vs code\AdvancedAccounting"
-```
 
-Restore the repository-pinned EF Core 9 tool and NuGet dependencies:
-
-```powershell
+dotnet workload restore .\AdvancedAccounting.csproj
 dotnet tool restore
 dotnet restore .\AdvancedAccounting.csproj
-```
 
-Confirm the EF migration state:
-
-```powershell
 dotnet ef migrations list `
   --project .\AdvancedAccounting.csproj `
   --startup-project .\AdvancedAccounting.csproj `
@@ -35,23 +36,13 @@ dotnet ef migrations has-pending-model-changes `
   --configuration Release
 ```
 
-The current phase changes no EF model. If the second command reports no pending
-changes, continue directly. Only if it explicitly reports pending model changes,
-create one additional migration:
+The final EF command must report:
 
-```powershell
-dotnet ef migrations add FinalProductionClosure_20260611 `
-  --project .\AdvancedAccounting.csproj `
-  --startup-project .\AdvancedAccounting.csproj `
-  --framework net9.0-windows10.0.19041.0 `
-  --configuration Release `
-  --output-dir Data\Migrations
+```text
+No changes have been made to the model since the last migration.
 ```
 
-Review any newly generated migration before continuing. It must never drop
-operational invoice, stock, user, attendance, or ledger data.
-
-Apply the reviewed migrations to the design-time local SQLite database:
+Apply all existing migrations:
 
 ```powershell
 dotnet ef database update `
@@ -61,15 +52,72 @@ dotnet ef database update `
   --configuration Release
 ```
 
-Compile the optimized Windows Release target:
+## 2. Production Or QA Startup
+
+Production installations must leave QA seeding disabled:
+
+```powershell
+Remove-Item Env:ADVANCED_ACCOUNTING_ENABLE_QA_SEED `
+  -ErrorAction SilentlyContinue
+```
+
+Only for a new disposable QA database:
+
+```powershell
+$env:ADVANCED_ACCOUNTING_ENABLE_QA_SEED = "true"
+```
+
+With production seeding disabled, a clean licensed database displays the
+one-time administrator registration form. After the first manager exists,
+standard staff may register from the sign-in screen. Public registration always
+creates the lower-privileged Salesperson role.
+
+## 3. Build Application And Issuer
 
 ```powershell
 dotnet build .\AdvancedAccounting.csproj `
   -f net9.0-windows10.0.19041.0 `
-  -c Release
+  -c Release `
+  --no-restore
+
+dotnet build .\Tools\LicenseIssuer\LicenseIssuer.csproj `
+  -c Release `
+  --no-restore
 ```
 
-Create the unpackaged, self-contained Windows x64 release:
+## 4. Issue An Offline License
+
+The private RSA key is outside the repository:
+
+```text
+C:\Users\WebVajhegan\Desktop\AdvancedAccounting-LicenseSigningKey.pem
+```
+
+Back it up in an encrypted administrative vault. Never distribute it with the
+application.
+
+Launch the application once and copy its 64-character device fingerprint.
+Then issue a license:
+
+```powershell
+$fingerprint = "PASTE_TARGET_DEVICE_FINGERPRINT"
+$expirationUtc = "2027-12-31T23:59:59Z"
+$privateKey = `
+  "C:\Users\WebVajhegan\Desktop\AdvancedAccounting-LicenseSigningKey.pem"
+
+dotnet run `
+  --project .\Tools\LicenseIssuer\LicenseIssuer.csproj `
+  -c Release `
+  --no-build `
+  -- $fingerprint Premium $expirationUtc $privateKey
+```
+
+Replace `Premium` with `Free` when required. Paste the generated `AA1...` value
+into the target application's activation page. Existing managers can also apply
+a renewed key from Settings. The renewal workflow creates a consistent SQLite
+snapshot under `AppData\Backups` before changing the active license.
+
+## 5. Publish The Windows EXE
 
 ```powershell
 dotnet publish .\AdvancedAccounting.csproj `
@@ -78,29 +126,18 @@ dotnet publish .\AdvancedAccounting.csproj `
   -p:RuntimeIdentifierOverride=win10-x64 `
   -p:WindowsPackageType=None `
   -p:WindowsAppSDKSelfContained=true `
-  --self-contained true
+  -p:PublishSingleFile=false `
+  --self-contained true `
+  --no-restore `
+  -o .\artifacts\publish\win10-x64
 ```
 
-After publishing, run:
+Run:
 
-```text
-bin\Release\net9.0-windows10.0.19041.0\win10-x64\publish\AdvancedAccounting.exe
+```powershell
+.\artifacts\publish\win10-x64\AdvancedAccounting.exe
 ```
 
-Keep and distribute the complete `publish` directory. The `.exe` depends on
-the other files in that directory.
-
-The application applies pending EF Core migrations to its own local SQLite
-database during startup. `dotnet ef database update` is not required for the
-published application.
-
-If database initialization fails, the application now opens in recovery mode
-instead of closing silently. Diagnostics are written to:
-
-```text
-%LOCALAPPDATA%\Packages\<application-package>\LocalState\app-error.log
-```
-
-For the current unpackaged build, the exact application-data directory can
-vary by Windows App SDK identity. The recovery dialog displays the resolved
-absolute log path.
+Distribute the complete `artifacts\publish\win10-x64` directory, not only the
+`.exe`. The application applies existing migrations to its AppData database
+during startup and enters recovery mode if initialization fails.

@@ -20,10 +20,14 @@
     --app-surface: #ffffff;
     --app-text: #0f172a;
     --app-muted: #64748b;
+    --app-on-primary: #ffffff;
+    --app-accent-text: #4338ca;
     --app-border: #e2e8f0;
     --app-primary-soft: #eef2ff;
     --app-surface-elevated: #f1f5f9;
     --app-sidebar-bg: #020617;
+    --app-sidebar-text: #f8fafc;
+    --app-sidebar-muted: #cbd5e1;
     --sidebar-expanded-width: 260px;
     --sidebar-collapsed-width: 80px;
     --slate-50: #f8fafc;
@@ -82,13 +86,25 @@
 
 html,
 body {
-    min-height: 100%;
+    width: 100%;
+    height: 100%;
     margin: 0;
+    padding: 0;
+    overflow: hidden;
     background: var(--app-bg);
     color: var(--app-text);
     transition:
         background-color 300ms ease-in-out,
         color 300ms ease-in-out;
+}
+
+#app {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    background: var(--app-bg);
 }
 
 button,
@@ -423,7 +439,7 @@ svg {
 .nav-caption {
     margin: 0 0 0.6rem;
     padding: 0 0.75rem;
-    color: var(--slate-500);
+    color: var(--app-sidebar-muted);
     font-size: 0.68rem;
     font-weight: 700;
     letter-spacing: 0.13em;
@@ -438,7 +454,7 @@ svg {
     min-height: 2.9rem;
     margin-bottom: 0.35rem;
     padding: 0.7rem 0.8rem;
-    color: var(--slate-400);
+    color: var(--app-sidebar-muted);
     border: 1px solid transparent;
     border-radius: 0.8rem;
     font-size: 0.88rem;
@@ -484,6 +500,16 @@ svg {
     border: 1px solid rgba(148, 163, 184, 0.16);
     border-radius: 0.85rem;
     background: rgba(15, 23, 42, 0.72);
+}
+
+.app-sidebar .brand-copy .text-white,
+.app-sidebar .sidebar-footer .text-slate-200 {
+    color: var(--app-sidebar-text);
+}
+
+.app-sidebar .brand-copy .text-slate-400,
+.app-sidebar .sidebar-footer .text-slate-500 {
+    color: var(--app-sidebar-muted);
 }
 
 .brand-copy {
@@ -616,7 +642,7 @@ svg {
 }
 
 .primary-button {
-    color: #fff;
+    color: var(--app-on-primary);
     border: 1px solid var(--app-primary);
     background: linear-gradient(
         135deg,
@@ -1078,6 +1104,169 @@ svg {
     padding: 1rem;
 }
 
+.inventory-filter-panel {
+    display: grid;
+    gap: 1rem;
+    padding: 1.25rem;
+    border-color: color-mix(
+        in srgb,
+        var(--app-primary) 12%,
+        var(--app-border));
+    background:
+        linear-gradient(
+            145deg,
+            color-mix(
+                in srgb,
+                var(--app-primary) 4%,
+                var(--app-surface)),
+            var(--app-surface));
+}
+
+.inventory-filter-heading,
+.inventory-filter-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.inventory-filter-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    align-items: end;
+}
+
+.inventory-search-field {
+    min-width: 0;
+}
+
+.inventory-search-field .search-box {
+    max-width: none;
+}
+
+.inventory-date-toggle {
+    min-height: 2.85rem;
+    margin: 0;
+}
+
+.inventory-filter-actions {
+    justify-content: flex-end;
+    padding-top: 1rem;
+    border-top: 1px solid var(--app-border);
+}
+
+.license-activation-card {
+    width: min(100%, 42rem);
+}
+
+.license-brand-mark {
+    color: var(--app-on-primary);
+    background: var(--app-primary);
+}
+
+.license-fingerprint-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+    padding: 1rem;
+    border: 1px solid var(--app-border);
+    border-radius: 0.9rem;
+    background: var(--app-surface-elevated);
+}
+
+.license-fingerprint-panel > div {
+    min-width: 0;
+}
+
+.license-fingerprint-panel span,
+.license-fingerprint-panel strong {
+    display: block;
+}
+
+.license-fingerprint-panel span {
+    color: var(--app-muted);
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+
+.license-fingerprint-panel code {
+    margin-top: 0.4rem;
+    color: var(--app-text);
+    font-size: 0.72rem;
+    line-height: 1.65;
+}
+
+.license-key-input {
+    min-height: 7rem;
+    resize: vertical;
+    direction: ltr;
+    text-align: left;
+}
+
+.license-status-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.25rem;
+}
+
+.license-status-panel h2 {
+    margin: 0.25rem 0 0;
+    color: var(--app-text);
+}
+
+.license-status-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin: 0;
+}
+
+.license-status-grid div {
+    padding: 0.9rem;
+    border: 1px solid var(--app-border);
+    border-radius: 0.8rem;
+    background: var(--app-surface-elevated);
+}
+
+.license-status-grid dt {
+    color: var(--app-muted);
+    font-size: 0.7rem;
+}
+
+.license-status-grid dd {
+    margin: 0.35rem 0 0;
+    color: var(--app-text);
+    font-weight: 800;
+}
+
+@media (min-width: 760px) {
+    .inventory-filter-grid {
+        grid-template-columns:
+            minmax(16rem, 2fr)
+            repeat(3, minmax(9rem, 1fr));
+    }
+
+    .inventory-search-field {
+        grid-column: span 2;
+    }
+
+    .license-fingerprint-panel {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+    }
+}
+
+@media (min-width: 1180px) {
+    .inventory-filter-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
 .search-box {
     position: relative;
     display: flex;
@@ -1138,13 +1327,13 @@ svg {
 
 .text-button {
     padding: 0.35rem;
-    color: var(--indigo-600);
+    color: var(--app-accent-text);
     border: 0;
     background: transparent;
 }
 
 .text-button:hover {
-    color: var(--indigo-700);
+    color: var(--app-text);
 }
 
 .table-panel {
@@ -2144,6 +2333,35 @@ svg {
         color-mix(in srgb, var(--app-primary) 16%, transparent);
 }
 
+.theme-card.is-locked {
+    cursor: not-allowed;
+    opacity: 0.72;
+    filter: saturate(0.72);
+}
+
+.theme-lock {
+    display: inline-flex;
+    width: 1.6rem;
+    height: 1.6rem;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    color: var(--app-muted);
+    border: 1px solid var(--app-border);
+    border-radius: 999px;
+    background: var(--app-surface-elevated);
+}
+
+.theme-lock svg {
+    width: 0.88rem;
+    height: 0.88rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 .theme-preview {
     display: grid;
     height: 5.25rem;
@@ -2289,7 +2507,19 @@ svg {
 }
 
 .report-filter-panel {
-    padding: 1rem;
+    padding: 1.25rem;
+    border-color: color-mix(
+        in srgb,
+        var(--app-primary) 12%,
+        var(--app-border));
+    background:
+        linear-gradient(
+            145deg,
+            color-mix(
+                in srgb,
+                var(--app-primary) 4%,
+                var(--app-surface)),
+            var(--app-surface));
 }
 
 .report-filter-grid {
@@ -2301,6 +2531,8 @@ svg {
 
 .report-filter-button {
     width: 100%;
+    min-height: 2.85rem;
+    padding-inline: 1.25rem;
 }
 
 .report-ledger-shell {
@@ -2921,6 +3153,8 @@ svg {
 }
 
 .erp-root {
+    width: 100%;
+    height: 100%;
     min-height: 100%;
     background: var(--app-bg);
     color: var(--app-text);
@@ -3092,6 +3326,11 @@ svg {
     text-align: right;
 }
 
+[dir="rtl"] .app-sidebar .brand-row {
+    height: 7.75rem;
+    padding-top: 2.75rem;
+}
+
 [dir="rtl"] .page-heading,
 [dir="rtl"] .panel-heading,
 [dir="rtl"] .progress-meta,
@@ -3201,10 +3440,7 @@ svg {
     display: flex;
     height: 100%;
     align-items: stretch;
-    background: color-mix(
-        in srgb,
-        var(--app-surface) 72%,
-        transparent);
+    background: transparent;
     pointer-events: auto;
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
@@ -3811,12 +4047,22 @@ svg {
 .erp-root .language-dropdown-option.is-active,
 .erp-root .region-active-badge,
 .erp-root .theme-active-badge {
-    color: var(--app-primary);
+    color: var(--app-accent-text);
     border-color: color-mix(
         in srgb,
         var(--app-primary) 30%,
         var(--app-border));
     background: var(--app-primary-soft);
+}
+
+.erp-root .primary-button {
+    color: var(--app-on-primary);
+}
+
+.erp-root input::placeholder,
+.erp-root textarea::placeholder {
+    color: var(--app-muted);
+    opacity: 0.82;
 }
 
 @media (min-width: 520px) {
@@ -3839,6 +4085,7 @@ svg {
 
 .auth-shell {
     display: grid;
+    width: 100%;
     min-height: 100vh;
     place-items: center;
     padding: 5rem 1.25rem 2rem;
@@ -3852,6 +4099,30 @@ svg {
             color-mix(in srgb, var(--emerald-500) 12%, transparent),
             transparent 32%),
         var(--app-bg);
+}
+
+.startup-shell {
+    padding-top: 2.75rem;
+}
+
+.startup-card {
+    text-align: center;
+}
+
+.startup-spinner {
+    width: 2.75rem;
+    height: 2.75rem;
+    margin: 0 auto 1rem;
+    border: 3px solid var(--app-border);
+    border-top-color: var(--app-primary);
+    border-radius: 999px;
+    animation: startup-spin 800ms linear infinite;
+}
+
+@keyframes startup-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .auth-card {
@@ -3902,12 +4173,374 @@ svg {
     margin-top: 0.25rem;
 }
 
+.auth-switch-button {
+    width: 100%;
+    padding: 0.45rem;
+    color: var(--app-accent-text);
+    border: 0;
+    background: transparent;
+    font-size: 0.78rem;
+    font-weight: 700;
+    transition:
+        color 150ms ease,
+        transform 150ms ease;
+}
+
+.auth-switch-button:hover {
+    color: var(--app-text);
+}
+
+.auth-switch-button:active {
+    transform: scale(0.98);
+}
+
+.signup-role-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding: 0.8rem;
+    color: var(--app-muted);
+    border: 1px solid var(--app-border);
+    border-radius: 0.8rem;
+    background: var(--app-surface-elevated);
+    font-size: 0.74rem;
+    line-height: 1.7;
+}
+
+.signup-role-notice svg {
+    width: 1.15rem;
+    height: 1.15rem;
+    flex: 0 0 auto;
+    margin-top: 0.15rem;
+    fill: none;
+    stroke: var(--app-primary);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 .auth-card code {
     display: block;
     overflow-wrap: anywhere;
     direction: ltr;
     font-size: 0.68rem;
     text-align: left;
+}
+
+.license-management-panel {
+    display: grid;
+    gap: 1.25rem;
+    padding: 1.5rem;
+}
+
+.license-management-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.license-management-heading h2,
+.license-management-heading p,
+.license-renewal-card h3,
+.license-renewal-card p {
+    margin: 0;
+}
+
+.license-management-heading > div > p:last-child,
+.license-renewal-card > div > p {
+    margin-top: 0.35rem;
+    color: var(--app-muted);
+    font-size: 0.78rem;
+    line-height: 1.7;
+}
+
+.license-tier-badge {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2rem;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 800;
+}
+
+.license-tier-free {
+    color: var(--app-text);
+    border-color: var(--app-border);
+    background: var(--app-surface-elevated);
+}
+
+.license-tier-premium {
+    color: #6d28d9;
+    border-color: color-mix(
+        in srgb,
+        #8b5cf6 38%,
+        var(--app-border));
+    background: color-mix(
+        in srgb,
+        #8b5cf6 13%,
+        var(--app-surface));
+}
+
+.theme-dark .license-tier-premium,
+.theme-midnight .license-tier-premium {
+    color: #ddd6fe;
+}
+
+.license-metric-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+}
+
+.license-metric-card {
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid var(--app-border);
+    border-radius: 0.9rem;
+    background:
+        linear-gradient(
+            145deg,
+            color-mix(
+                in srgb,
+                var(--app-primary) 5%,
+                var(--app-surface)),
+            var(--app-surface));
+}
+
+.license-metric-card span,
+.license-metric-card strong {
+    display: block;
+}
+
+.license-metric-card span {
+    color: var(--app-muted);
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+
+.license-metric-card strong {
+    margin-top: 0.45rem;
+    overflow: hidden;
+    color: var(--app-text);
+    font-size: 1rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.license-countdown-warning {
+    color: #b45309 !important;
+}
+
+.license-countdown-critical {
+    color: var(--red-600) !important;
+}
+
+.license-renewal-card {
+    display: grid;
+    gap: 1rem;
+    padding: 1.15rem;
+    border: 1px solid var(--app-border);
+    border-radius: 1rem;
+    background: var(--app-surface-elevated);
+}
+
+.secret-input-shell {
+    position: relative;
+}
+
+.secret-input-shell .form-control-erp {
+    padding-inline-end: 3.25rem;
+    direction: ltr;
+    text-align: left;
+}
+
+.secret-toggle-button {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0.35rem;
+    display: inline-flex;
+    width: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: var(--app-muted);
+    border: 0;
+    background: transparent;
+}
+
+.secret-toggle-button:hover {
+    color: var(--app-primary);
+}
+
+.secret-toggle-button svg {
+    width: 1.15rem;
+    height: 1.15rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.license-renewal-submit {
+    justify-content: center;
+}
+
+.license-expiry-banner {
+    position: sticky;
+    top: 6.75rem;
+    z-index: 29;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.8rem;
+    margin: 0.75rem 1rem 0;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid;
+    border-radius: 0.9rem;
+    box-shadow: var(--shadow-md);
+    backdrop-filter: blur(18px);
+}
+
+.license-expiry-warning {
+    color: var(--app-text);
+    border-color: color-mix(
+        in srgb,
+        var(--amber-500) 42%,
+        var(--app-border));
+    background: color-mix(
+        in srgb,
+        var(--amber-500) 16%,
+        var(--app-surface));
+}
+
+.license-expiry-critical {
+    color: var(--app-text);
+    border-color: color-mix(
+        in srgb,
+        var(--red-500) 55%,
+        var(--app-border));
+    background: color-mix(
+        in srgb,
+        var(--red-500) 20%,
+        var(--app-surface));
+    animation: license-critical-pulse 1.6s ease-in-out infinite;
+}
+
+.license-expiry-icon {
+    width: 1.35rem;
+    height: 1.35rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.license-expiry-copy {
+    min-width: 0;
+}
+
+.license-expiry-copy strong,
+.license-expiry-copy span {
+    display: block;
+}
+
+.license-expiry-copy strong {
+    font-size: 0.78rem;
+}
+
+.license-expiry-copy span {
+    margin-top: 0.15rem;
+    color: var(--app-muted);
+    font-size: 0.72rem;
+    line-height: 1.55;
+}
+
+.license-expiry-action {
+    padding: 0.45rem 0.7rem;
+    color: var(--app-on-primary);
+    border-radius: 0.65rem;
+    background: var(--app-primary);
+    font-size: 0.7rem;
+    font-weight: 800;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.license-expiry-dismiss {
+    display: inline-flex;
+    width: 2rem;
+    height: 2rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: var(--app-muted);
+    border: 0;
+    border-radius: 0.55rem;
+    background: transparent;
+}
+
+.license-expiry-dismiss:hover {
+    color: var(--app-text);
+    background: var(--app-surface-elevated);
+}
+
+.license-expiry-dismiss svg {
+    width: 0.95rem;
+    height: 0.95rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+@keyframes license-critical-pulse {
+    50% {
+        border-color: var(--red-500);
+        box-shadow:
+            0 0 0 4px
+                color-mix(
+                    in srgb,
+                    var(--red-500) 14%,
+                    transparent),
+            var(--shadow-md);
+    }
+}
+
+@media (min-width: 760px) {
+    .license-metric-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .license-renewal-card {
+        grid-template-columns: minmax(0, 1fr) minmax(18rem, 1.2fr);
+        align-items: end;
+    }
+
+    .license-renewal-card > div:first-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 639px) {
+    .license-expiry-banner {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+
+    .license-expiry-action {
+        grid-column: 2;
+        justify-self: start;
+    }
+
+    .license-expiry-dismiss {
+        grid-column: 3;
+        grid-row: 1;
+    }
 }
 
 .session-user {
@@ -3980,6 +4613,7 @@ svg {
             in srgb,
             var(--app-sidebar-bg) 88%,
             transparent);
+    color: var(--app-sidebar-text);
     -webkit-backdrop-filter: blur(var(--glass-blur));
     backdrop-filter: blur(var(--glass-blur));
     box-shadow: 18px 0 50px rgba(2, 6, 23, 0.18);

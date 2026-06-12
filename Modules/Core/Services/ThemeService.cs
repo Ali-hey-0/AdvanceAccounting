@@ -66,14 +66,21 @@ public sealed partial class ThemeService
         ];
 
     private readonly IJSRuntime _jsRuntime;
+    private readonly ILicenseValidator _licenseValidator;
     private readonly SemaphoreSlim _applyGate = new(1, 1);
     private ThemeDefinition _currentTheme;
     private bool _isInitialized;
 
-    public ThemeService(IJSRuntime jsRuntime)
+    public ThemeService(
+        IJSRuntime jsRuntime,
+        ILicenseValidator licenseValidator)
     {
         _jsRuntime = jsRuntime;
-        _currentTheme = FindTheme(ReadThemeId()).Clone();
+        _licenseValidator = licenseValidator;
+        var preferredTheme = FindTheme(ReadThemeId());
+        _currentTheme = IsThemeAvailable(preferredTheme)
+            ? preferredTheme.Clone()
+            : FindTheme(DefaultThemeId).Clone();
     }
 
     public event Action? ThemeChanged;
@@ -85,6 +92,13 @@ public sealed partial class ThemeService
 
     public ThemeDefinition CurrentTheme =>
         _currentTheme.Clone();
+
+    public bool IsThemeAvailable(ThemeDefinition theme)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        return !theme.IsPremium ||
+               _licenseValidator.HasPremiumAccess;
+    }
 
     public async Task InitializeAsync()
     {
@@ -136,6 +150,13 @@ public sealed partial class ThemeService
         bool notifyListeners)
     {
         ValidateTheme(theme);
+
+        if (!IsThemeAvailable(theme))
+        {
+            throw new InvalidOperationException(
+                "A Premium license is required for this theme.");
+        }
+
         await _applyGate.WaitAsync();
 
         try

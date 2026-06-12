@@ -21,9 +21,12 @@ public sealed class DatabaseInitializationService(
         await ValidateRequiredSchemaAsync(
             dbContext,
             cancellationToken);
-        await DatabaseSeeder.SeedDatabaseAsync(
-            dbContext,
-            cancellationToken);
+        if (DatabaseSeeder.IsQaSeedingEnabled())
+        {
+            await DatabaseSeeder.SeedDatabaseAsync(
+                dbContext,
+                cancellationToken);
+        }
     }
 
     private static async Task ValidateRequiredSchemaAsync(
@@ -43,7 +46,8 @@ public sealed class DatabaseInitializationService(
             "PurchaseInvoices",
             "PurchaseInvoiceItems",
             "AppUsers",
-            "AttendanceLogs"
+            "AttendanceLogs",
+            "LicenseConfigurations"
         };
         var missingTables = new List<string>();
         var missingColumns = new List<string>();
@@ -82,6 +86,16 @@ public sealed class DatabaseInitializationService(
                     missingColumns.Add($"Products.{columnName}");
                 }
             }
+        }
+
+        if (!missingTables.Contains("AppUsers") &&
+            !await ColumnExistsAsync(
+                connection,
+                "AppUsers",
+                "Email",
+                cancellationToken))
+        {
+            missingColumns.Add("AppUsers.Email");
         }
 
         if (missingTables.Count > 0 ||

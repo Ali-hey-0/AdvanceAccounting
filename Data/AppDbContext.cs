@@ -56,6 +56,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<AttendanceLog> AttendanceLogs => Set<AttendanceLog>();
 
+    public DbSet<LicenseConfiguration> LicenseConfigurations =>
+        Set<LicenseConfiguration>();
+
     protected override void OnConfiguring(
         DbContextOptionsBuilder optionsBuilder)
     {
@@ -866,6 +869,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.Property(user => user.FullName)
                 .HasMaxLength(200)
                 .IsRequired();
+            entity.Property(user => user.Email)
+                .HasMaxLength(254)
+                .UseCollation("NOCASE");
             entity.Property(user => user.PasswordHash)
                 .HasMaxLength(512)
                 .IsRequired();
@@ -877,6 +883,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
                 .IsRequired();
 
             entity.HasIndex(user => user.Username)
+                .IsUnique();
+            entity.HasIndex(user => user.Email)
                 .IsUnique();
             entity.HasIndex(user => user.Role);
             entity.HasIndex(user => user.IsActive);
@@ -920,6 +928,38 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
             ConfigureSyncEntity(entity);
             entity.HasQueryFilter(log => !log.IsDeleted);
+        });
+
+        modelBuilder.Entity<LicenseConfiguration>(entity =>
+        {
+            entity.ToTable("LicenseConfigurations");
+
+            entity.HasKey(configuration => configuration.Id);
+            entity.Property(configuration => configuration.Id)
+                .ValueGeneratedNever();
+            entity.Property(configuration => configuration.LicenseKey)
+                .HasMaxLength(4096)
+                .IsRequired();
+            entity.Property(configuration =>
+                    configuration.DeviceFingerprint)
+                .HasMaxLength(64)
+                .IsFixedLength()
+                .IsRequired();
+            entity.Property(configuration => configuration.LicenseType)
+                .HasConversion<int>()
+                .IsRequired();
+            entity.Property(configuration => configuration.ExpirationDate)
+                .IsRequired();
+            entity.Property(configuration => configuration.ActivatedAt)
+                .IsRequired();
+            entity.Property(configuration => configuration.UpdatedAt)
+                .IsRequired()
+                .IsConcurrencyToken();
+
+            entity.HasIndex(configuration =>
+                    configuration.DeviceFingerprint);
+            entity.HasIndex(configuration =>
+                    configuration.ExpirationDate);
         });
 
         modelBuilder.Entity<AuditLog>(entity =>

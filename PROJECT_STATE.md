@@ -1,6 +1,6 @@
 # AdvancedAccounting Project State
 
-Last updated: June 11, 2026
+Last updated: June 12, 2026
 
 ## 1. Current System State
 
@@ -12,18 +12,32 @@ Last updated: June 11, 2026
 - Business records use Guid keys and sync metadata through `SyncEntity`.
 - English, Persian, Turkish, and Arabic UI remains connected to the regional
   currency, direction, font, digit, and calendar services.
-- Critical-fix verification previously executed Windows Debug/Release builds
-  and EF design-time diagnostics. The later consolidated migration now exists,
-  but it has not been applied by this polish phase and no publish command or
-  application launch was executed here.
+- Startup database initialization is coordinated by
+  `ApplicationStartupService` and runs outside the WinUI render thread.
+- The Blazor shell remains in a localized loading/recovery state until database
+  initialization completes; repositories are not rendered against a partially
+  initialized schema.
+- The Windows application was launched against the real local SQLite database
+  on June 12, 2026. The window remained responsive, the dashboard rendered, and
+  the Blazor error overlay remained hidden.
+- Sidebar foreground colors now use dedicated high-contrast theme tokens while
+  the sidebar background remains dark across Light, Emerald, Sunset, Dark, and
+  Midnight themes.
+- In RTL layouts, the sidebar brand row reserves the native window-control
+  height, preventing the logo, product name, and dock button from overlapping
+  Minimize, Maximize, or Close.
 
 ### Compilation hardening
 
 - Windows Debug build succeeds with zero warnings and zero errors.
 - Windows Release build succeeds with zero warnings and zero errors.
+- The June 12 visual regression check measured light-theme sidebar contrast
+  above 6.4:1 and zero overlap between RTL brand content and window controls.
 - EF Core design-time `dbcontext info` and `migrations list` both succeed.
-- EF correctly reports pending model changes because the final consolidated
-  migration has intentionally not been generated yet.
+- EF Core reports no pending model changes after
+  `20260611164522_ProductionHardeningRbacSeedingAndProductMedia`.
+- No `.Result`, `.Wait()`, or `.GetAwaiter().GetResult()` calls remain in C#,
+  Razor, or XAML code-behind.
 - Razor compilation blockers were resolved:
   - `InteractiveAreaChart` no longer uses Razor's reserved `<text>` pseudo-tag
     for SVG labels; axis labels use SVG `foreignObject` nodes.
@@ -31,9 +45,19 @@ Last updated: June 11, 2026
     collection-initializer syntax.
 - `App.xaml.cs` guards a nullable `Window.Page` before displaying the recovery
   alert, removing the final nullable warning.
+- `ApplicationStartupService` owns a single idempotent initialization task,
+  captures failures in `StartupState`, and writes diagnostics without blocking
+  application creation.
+- `StartupState` is thread-safe and publishes state changes without holding its
+  synchronization lock while subscribers execute.
+- Layout and localization event handlers coalesce queued renders and unsubscribe
+  during disposal, preventing render cascades after navigation.
 - Nullable and non-nullable `DateTime`/`DateOnly` properties now use separate,
   strongly typed EF value converters. All remain stored as invariant TEXT.
 - DI registrations were audited:
+  - `IDeviceFingerprintService` / `DeviceFingerprintService`: singleton.
+  - `ILicenseValidator` / `LicenseValidator`: singleton.
+  - `FirstRunState`: singleton.
   - `IUserService` / `UserService`: transient.
   - Attendance login/logout lifecycle: singleton
     `IAuthenticationService` / `AuthenticationService`.
@@ -47,11 +71,41 @@ Last updated: June 11, 2026
   responsibilities are separated between authentication lifecycle and manager
   analytics services.
 
+### Hardware-bound licensing and onboarding
+
+- Windows hardware identity is composed from available system UUID, motherboard
+  serial, processor ID, and Windows MachineGuid values, normalized and hashed
+  with SHA-256.
+- Offline keys use an `AA1.payload.signature` format with RSA-3072 PSS/SHA-256.
+  The application contains only the public key; the private signing key is not
+  part of the project or publish output.
+- Invalid, expired, missing, or device-mismatched licenses are intercepted in
+  `MainLayout` before login or application routes are rendered.
+- Free licenses allow included themes. Midnight, Emerald, and Sunset are
+  disabled until a valid Premium license is active.
+- `FirstRunState` checks the migrated database asynchronously. A licensed
+  installation with zero users renders `Register.razor`, which creates the
+  initial PBKDF2 Sales Manager and signs in.
+- The standalone issuer under `Tools/LicenseIssuer` was compiled and used to
+  validate real Premium and Free licenses against the current device.
+- The signing key generated for this installation is stored outside the
+  workspace at
+  `C:\Users\WebVajhegan\Desktop\AdvancedAccounting-LicenseSigningKey.pem`
+  with an ACL granting only the current Windows user access.
+- Active signed-license metadata is mirrored into the singleton
+  `LicenseConfigurations` SQLite row. The signed `license.dat` file remains a
+  backward-compatible local mirror.
+- Managers can renew the license in Settings without restarting. A validated
+  SQLite snapshot is written to `AppData\Backups` before the new key is
+  persisted.
+- Managers receive a dismissible warning at 14 days and a persistent critical
+  alert at 3 days before expiration.
+
 ### Final visual and navigation closure
 
-- Native WinUI content now extends into the title-bar area and the custom
-  window chrome is a transparent interaction layer rather than a separate
-  visible header strip.
+- Native WinUI title-bar chrome and borders are disabled while the MAUI root is
+  aligned over the title-bar reservation. The Blazor surface now reaches the
+  physical top edge without the former black strip.
 - Minimize, maximize/restore, and close controls remain physically fixed at the
   top-right in EN/FA/TR/AR. The MAUI page and BlazorWebView use a matching
   startup background to prevent a black flash or padding band.
@@ -71,6 +125,10 @@ Last updated: June 11, 2026
 - `InteractiveAreaChart` now uses full-height nearest-point trackpad zones,
   a vertical crosshair, one active node, cursor-positioned regional tooltip,
   and a maximum of five X-axis labels to prevent date collisions.
+- SVG dimensions and coordinates are serialized with invariant culture, so
+  Persian/Arabic regional settings cannot produce invalid decimal attributes.
+- Chart nodes, labels, and trackpad rectangles use separate render keys,
+  eliminating the duplicate-key exception found during the live WebView test.
 - `UiStateCache` provides keyed, type-safe, short-lived local UI caching with
   per-key concurrency gates and prefix invalidation.
 - Dashboard, reports, inventory pages, POS catalog, purchase catalog, and the
@@ -78,6 +136,10 @@ Last updated: June 11, 2026
   force a reload.
 - Inventory search is debounced by 250 ms. Product, purchase, and sales writes
   invalidate dashboard/report/inventory/catalog cache groups immediately.
+- Inventory pagination now accepts `InventoryFilterParams` and applies name,
+  SKU, barcode, created/modified date, aggregate warehouse stock range, and
+  active/inactive filters inside the EF query before `Count`, `Skip`, and
+  `Take`.
 - Financial and quantity inputs now expose explicit decimal `inputmode` and
   numeric patterns. A MutationObserver-backed browser guard applies the same
   invariant to dynamically rendered number inputs and blocks exponent/sign
@@ -85,15 +147,26 @@ Last updated: June 11, 2026
 - The global Ctrl+K command palette supports cached product lookup, dashboard,
   sales, purchases, inventory, reports, settings, and direct EN/FA/TR/AR
   language switching.
-- Static validation completed without building:
+- Final validation completed on June 12, 2026:
+  - Windows Release build: zero warnings and zero errors.
+  - iOS Debug build: zero warnings and zero errors.
+  - MacCatalyst Debug build: zero warnings and zero errors.
+  - Android source validation is blocked on this machine only by missing
+    Android SDK error `XA5300`.
+  - License issuer Release build: zero warnings and zero errors.
+  - EF pending-model check: no changes since
+    `20260612090746_AddPublicSignupAndLicenseConfiguration`.
+  - The complete migration chain, including the new public-signup/license
+    migration, applied successfully to an isolated temporary SQLite database.
   - `node --check` passed for `wwwroot/js/erp-shell.js`.
   - MAUI/WinUI XAML files parsed successfully as XML.
   - `git diff --check` passed.
-  - No raw `type="date"` controls, mojibake strings, TODO placeholders, or
-    incomplete numeric HTML input attributes were found.
-- The current polish changes have not been compiled because the phase
-  explicitly prohibits build/run/migration execution. The earlier successful
-  build does not replace the final user-side Release validation.
+  - Live WebView diagnostics reported zero Blazor error events.
+  - The Windows process remained responsive after startup.
+  - Signed Premium activation, Free feature gating, manager login, inventory
+    stock/date queries, and Premium theme application passed live tests.
+  - Midnight contrast measured 14.48:1 for primary text on surface, 7.92:1
+    for muted text, and 4.96:1 for text on the primary color.
 
 ### Interactive dashboard and visual system
 
@@ -127,9 +200,11 @@ Last updated: June 11, 2026
 
 ### Automated QA database seeding
 
-- `DatabaseSeeder.SeedDatabaseAsync` now runs from the protected database
-  initialization pipeline after migration, legacy stock migration, and schema
-  validation.
+- QA seeding is disabled by default so a new commercial installation reaches
+  first-run manager registration.
+- `DatabaseSeeder.SeedDatabaseAsync` runs only when
+  `ADVANCED_ACCOUNTING_ENABLE_QA_SEED=true`, after migration, legacy stock
+  migration, and schema validation.
 - Seeding is idempotent at the dataset level: if any product exists, the
   complete QA seed pipeline exits without modifying operational records.
 - A first empty database is populated inside one Serializable SQLite
@@ -156,8 +231,8 @@ Last updated: June 11, 2026
 - QA bootstrap credentials:
   - `admin` / `Admin#2026!ERP`
   - `seller1` / `Seller#2026!ERP`
-- These fixed QA credentials must be rotated or the automatic seeder must be
-  disabled before distributing a customer production installer.
+- These fixed QA credentials must never be enabled in a customer production
+  installer.
 
 ### Product media schema
 
@@ -174,7 +249,8 @@ Last updated: June 11, 2026
 
 - The previous silent EXE termination was caused by `MauiProgram` rethrowing a
   database initialization exception before the first window was displayed.
-- Database initialization exceptions are now:
+- Database initialization now starts after window creation through an
+  idempotent background coordinator. Exceptions are:
   - Caught before process termination.
   - Written with an invariant UTC timestamp to `app-error.log`.
   - Stored in the singleton `StartupState`.
@@ -186,11 +262,12 @@ Last updated: June 11, 2026
 - Windows targets set `WindowsAppSDKSelfContained=true` in the project file so
   published unpackaged output does not require a separate Windows App Runtime
   installation.
-- `App.xaml.cs` closes the active attendance session during normal window
-  destruction.
-- The EXE currently present under `bin/` is an old artifact. The fixes become
-  part of the executable only after the pending migration is reviewed and the
-  project is republished.
+- `App.xaml.cs` observes attendance-session shutdown asynchronously. The custom
+  close command awaits logout before closing the native window.
+- Backup export and restore use asynchronous gates and worker-thread file/SQLite
+  operations rather than blocking the UI synchronization context.
+- The latest Release binaries under `bin/Release` include the hardening fixes;
+  the distributable output still must be produced with `dotnet publish`.
 
 ### Culture-invariant persistence
 
@@ -200,13 +277,15 @@ Last updated: June 11, 2026
 - `DateOnly` values are stored as invariant `yyyy-MM-dd` strings.
 - Existing standard SQLite date strings are read with invariant parsing, so OS
   Persian/Arabic/custom calendars cannot change EF date interpretation.
-- The next migration must normalize legacy date strings to one canonical ISO
-  representation so text-based SQLite range comparisons stay consistent.
+- The current EF model is synchronized with
+  `20260612090746_AddPublicSignupAndLicenseConfiguration`; that existing
+  migration must be applied to operational databases before publishing.
 
 ### RBAC and user security
 
-- `AppUser` supports unique case-insensitive username, full name, password hash,
-  Sales Manager/Salesperson role, active state, and sync metadata.
+- `AppUser` supports unique case-insensitive username and optional
+  case-insensitive email, full name, password hash, Sales Manager/Salesperson
+  role, active state, and sync metadata.
 - Passwords use PBKDF2-SHA256 with:
   - Random 128-bit salt.
   - 210,000 iterations.
@@ -214,6 +293,10 @@ Last updated: June 11, 2026
   - Constant-time verification.
 - The one-time initial-manager flow is enabled only while the user table is
   empty.
+- The public sign-up form is available only after an active manager exists.
+  Email is mandatory for this flow, username/email duplicates include
+  soft-deleted rows, and the service always assigns `Salesperson` regardless of
+  client input.
 - Only an authenticated Sales Manager may:
   - Create salesperson accounts.
   - Deactivate salesperson accounts.
@@ -257,6 +340,9 @@ Last updated: June 11, 2026
 
 - The unauthenticated shell displays `LoginPanel`.
 - If no user exists, the panel creates the initial Sales Manager and signs in.
+- Existing installations expose `SignUp.razor` from the login card. Successful
+  registration hashes the password with the existing PBKDF2 provider and signs
+  the new Salesperson in.
 - The main header displays the active user, role, and logout action.
 - `/users` provides:
   - Date-range salesperson performance totals.
@@ -294,7 +380,8 @@ AdvancedAccounting/
 |-- Data/
 |   |-- AppDbContext.cs
 |   |-- AppDbContextFactory.cs
-|   `-- Migrations/                         (unchanged in this phase)
+|   `-- Migrations/
+|       `-- 20260612090746_AddPublicSignupAndLicenseConfiguration.cs
 |-- Components/
 |   |-- Layout/
 |   |   |-- MainLayout.razor
@@ -319,9 +406,13 @@ AdvancedAccounting/
 |       |-- CommandPalette.razor
 |       |-- DashboardCharts.razor
 |       |-- InteractiveAreaChart.razor
+|       |-- LicenseActivation.razor
+|       |-- LicenseSettings.razor
 |       |-- LocalizedDateInput.razor
 |       |-- LoginPanel.razor
 |       |-- NotificationCenter.razor
+|       |-- Register.razor
+|       |-- SignUp.razor
 |       `-- SkeletonTable.razor
 |-- Modules/
 |   |-- Core/
@@ -331,6 +422,12 @@ AdvancedAccounting/
 |   |   |   |-- ChartPoint.cs
 |   |   |   |-- UserRole.cs
 |   |   |   |-- AuditLog.cs
+|   |   |   |-- LicenseActivationResult.cs
+|   |   |   |-- LicenseConfiguration.cs
+|   |   |   |-- LicenseModel.cs
+|   |   |   |-- LicenseRenewalResult.cs
+|   |   |   |-- LicenseStatus.cs
+|   |   |   |-- LicenseType.cs
 |   |   |   |-- PagedResult.cs
 |   |   |   |-- Reminder.cs
 |   |   |   `-- SystemNotification.cs
@@ -338,9 +435,16 @@ AdvancedAccounting/
 |   |   |   |-- DatabaseSeeder.cs
 |   |   |   `-- DataMigrationHelper.cs
 |   |   `-- Services/
+|   |       |-- ApplicationStartupService.cs
 |   |       |-- AuthenticationService.cs
+|   |       |-- DeviceFingerprintService.cs
+|   |       |-- FirstRunState.cs
 |   |       |-- IAuthenticationService.cs
+|   |       |-- IDeviceFingerprintService.cs
+|   |       |-- ILicenseValidator.cs
 |   |       |-- IUserService.cs
+|   |       |-- LicenseRenewalService.cs
+|   |       |-- LicenseValidator.cs
 |   |       |-- UserService.cs
 |   |       |-- PasswordHasher.cs
 |   |       |-- ISalesAnalyticsService.cs
@@ -348,12 +452,16 @@ AdvancedAccounting/
 |   |       |-- StartupState.cs
 |   |       |-- UiStateCache.cs
 |   |       |-- DatabaseInitializationService.cs
+|   |       |-- IBackupService.cs
+|   |       |-- ProductionTranslationCatalog.cs
+|   |       |-- CommercializationTranslationCatalog.cs
 |   |       |-- SecurityTranslationCatalog.cs
 |   |       |-- VisualTranslationCatalog.cs
 |   |       |-- LanguageService.cs
 |   |       |-- RegionService.cs
 |   |       |-- BackupService.cs
-|   |       `-- CloudBackupService.cs
+|   |       |-- CloudBackupService.cs
+|   |       `-- WindowService.cs
 |   |-- CRM/
 |   |   |-- Models/
 |   |   |   `-- CustomerClubCard.cs
@@ -373,6 +481,9 @@ AdvancedAccounting/
 |   |       `-- FinancialAnalyticsService.cs
 |   |-- Inventory/
 |   |   |-- Models/
+|   |   |   |-- InventoryDateField.cs
+|   |   |   |-- InventoryFilterParams.cs
+|   |   |   |-- InventoryOperationalStatus.cs
 |   |   |   |-- Product.cs
 |   |   |   |-- Warehouse.cs
 |   |   |   |-- WarehouseStock.cs
@@ -393,6 +504,10 @@ AdvancedAccounting/
 |       |   `-- InvoiceItem.cs
 |       `-- Repositories/
 |           `-- SqliteInvoiceRepository.cs
+|-- Tools/
+|   `-- LicenseIssuer/
+|       |-- LicenseIssuer.csproj
+|       `-- Program.cs
 `-- wwwroot/
     |-- css/
     |   `-- erp-tailwind.css
@@ -419,54 +534,36 @@ AdvancedAccounting/
 
 ## 3. Pending Actions
 
-The consolidated migration
-`20260611164522_ProductionHardeningRbacSeedingAndProductMedia` now exists.
-This final polish phase contains no database model changes. The exact next
-action is to run the reviewed validation, database-update, Release-build, and
-publish sequence in `run.md`.
+There are no pending EF model changes and no new migration should be generated.
+Migration `20260612090746_AddPublicSignupAndLicenseConfiguration` is pending on
+the operational database. The next action is the deterministic restore,
+existing-migration update, Release build, and Windows x64 publish sequence in
+`run.md`.
 
-Before applying the existing migration, review that it contains the following
-previously pending schema operations:
+After publishing:
 
-1. Existing pending procurement, movement, fiscal, expense, CRM, reminder,
-   reorder-point, and ledger changes documented in the previous phase.
-2. Create `AppUsers` with:
-   - Unique NOCASE username index.
-   - Password hash, role, active state, and sync columns.
-3. Create `AttendanceLogs` with:
-   - User foreign key.
-   - Login/logout, working hours, `DateStamp`, and sync columns.
-4. Add nullable `Invoices.CreatedByUserId` and its index/foreign key.
-5. Preserve historical invoices with `CreatedByUserId = NULL`.
-6. Normalize all existing DateTime database values to ISO 8601 UTC text.
-7. Normalize DateOnly values to `yyyy-MM-dd`.
-8. Preserve and backfill the previously pending fiscal-year and ledger fields
-   without deleting historical stock, invoices, or journals.
-9. Add required `Products.Category` with a safe empty-string default for
-   existing rows.
-10. Add nullable `Products.ImagePath` and an index on `Products.Category`.
-
-After reviewing and applying the migration:
-
-1. Start with an empty QA database to allow the transactional Seeder to run.
-2. Log in with both documented QA accounts and immediately verify RBAC.
-3. Verify exactly 15 products, 3 low-stock rows, 48 sales invoices, 12 purchase
+1. Back up the external RSA private key in an encrypted administrative vault.
+   Never place it in the project, installer, or customer publish directory.
+2. Launch the customer build, copy its device fingerprint, and issue a Free or
+   Premium key with `Tools/LicenseIssuer`.
+3. On a clean production database, activate the license and complete the
+   one-time administrator registration form.
+4. Verify public staff registration creates only a Salesperson, rejects
+   duplicate username/email values, and records attendance after automatic
+   sign-in.
+5. Issue a short-lived QA license to verify the 14-day dismissible and 3-day
+   persistent alerts, then renew it from Settings and confirm a timestamped
+   snapshot appears under `AppData\Backups`.
+6. For QA only, set `ADVANCED_ACCOUNTING_ENABLE_QA_SEED=true` before the first
+   launch and log in with both documented QA accounts.
+7. Verify exactly 15 products, 3 low-stock rows, 48 sales invoices, 12 purchase
    invoices, 120 ledger entries, and localized product images.
-4. Test first-manager creation separately with automatic QA seeding disabled.
-5. Test manager/salesperson login, attendance logout,
+8. Test manager/salesperson login, attendance logout,
    product-price denial, salesperson creation/deactivation, invoice creator
    attribution, localized attendance, and recovery alert behavior.
-6. Verify direct EXE launch under Persian, English, Turkish, and Arabic Windows
+9. Verify direct EXE launch under Persian, English, Turkish, and Arabic Windows
    regional settings.
-7. Verify revenue charts with zero, one, and fourteen days of invoice data.
-8. Verify tooltip positioning and localized values under EN/FA/TR/AR.
-9. Verify Light, Dark, Midnight, Emerald, and Sunset theme contrast.
-10. Verify RTL layout while preserving left-to-right chronological chart order.
-11. Verify reduced-motion behavior and keyboard focus on chart data points.
-12. Before producing the customer installer, rotate/remove the fixed QA
-    credentials or disable automatic seeding.
-13. Publish the unpackaged Windows x64 release using the command in `run.md`.
-14. Keep and distribute the entire `publish` directory, not the EXE alone.
+10. Keep and distribute the entire `publish` directory, not the EXE alone.
 
 ## 4. Technical Decisions Made
 
@@ -488,12 +585,28 @@ After reviewing and applying the migration:
   only a usability layer.
 - Global invariant date converters are centralized in `AppDbContext` so every
   current and future mapped date receives the same storage rule.
-- Startup initialization failure no longer throws out of `CreateMauiApp`.
-  Recovery state is visible and diagnostic data is retained.
+- Startup initialization does not execute synchronously inside
+  `CreateMauiApp`. A single background task publishes loading, ready, or
+  recovery state while the native window remains responsive.
+- Database initialization and license validation share one detached startup
+  pipeline; first-run user detection executes only after migrations complete.
+- Asymmetric signatures were selected instead of an embedded symmetric secret,
+  so customers cannot derive a signing key from the published application.
+- The signed license key is persisted in the singleton SQLite
+  `LicenseConfigurations` row. `license.dat` remains a compatibility mirror;
+  editing either payload cannot forge a valid RSA signature.
+- Public registration is a separate service operation from manager-created
+  staff. It requires an existing active manager but never trusts a client role
+  and always assigns `Salesperson`.
+- Pre-renewal backup is enforced in `LicenseRenewalService` after RSA/device
+  validation and before SQLite license persistence, so invalid keys do not
+  create backups and failed backups do not alter the active license.
+- QA seed data is opt-in by environment variable to keep production onboarding
+  and deterministic test fixtures compatible.
 - Schema validation explicitly detects the common case where the model changed
   but no migration was generated, which EF `Migrate()` alone cannot detect.
-- Build, run, migration, database-update, and publish commands were
-  intentionally not run during the current polish phase.
+- Build and live application validation were executed after the hardening
+  changes. Database-update and publish remain explicit user deployment steps.
 - The SVG chart engine is implemented in Razor/CSS to keep the offline desktop
   application independent from CDN assets and third-party JavaScript chart
   packages.
@@ -509,6 +622,14 @@ After reviewing and applying the migration:
 - Theme adaptation is based on `--app-*` and derived `--glass-*` variables, so
   marketplace themes automatically affect charts and glass surfaces without
   component-specific color branches.
+- Theme injection derives readable foreground, muted, accent, border, and
+  on-primary colors at runtime and enforces WCAG-oriented contrast fallbacks.
+- Sidebar colors are derived separately from page surfaces because a
+  translucent light-theme sidebar cannot safely reuse page-muted text colors.
+  RTL collision avoidance uses vertical chrome clearance instead of consuming
+  the narrow sidebar's horizontal brand space.
+- Inventory filters remain query objects outside the UI so future HTTP
+  repositories can map the same contract to API query parameters.
 - Motion is implemented with transform/opacity/stroke properties to minimize
   layout work and is disabled for users requesting reduced motion.
 - Seeding is guarded by `Products.IgnoreQueryFilters().AnyAsync()` so soft-
@@ -527,10 +648,9 @@ After reviewing and applying the migration:
   preserve sharp rendering, and maintain full offline operation.
 - Opening and reconciliation inventory movements make the seeded movement
   ledger converge to each stored `WarehouseStock.CurrentStock` value.
-- Debug and Release compilation plus read-only EF design-time diagnostics were
-  successful before this final polish. The current source requires the manual
-  Release validation sequence in `run.md`; database update, application launch,
-  and publish remain pending.
+- Debug and Release compilation, EF design-time diagnostics, and a live Windows
+  startup/WebView check are successful on the current source. Only the final
+  deployment database-update and publish sequence remains.
 - UI caching is intentionally short-lived and stores detached read snapshots.
   Every operation that changes product, stock, invoice, or purchase data
   invalidates all dependent cache prefixes before reloading the screen.

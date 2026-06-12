@@ -78,4 +78,12 @@
         <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="9.0.9" />
     </ItemGroup>
 
+    <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
+        <PackageReference Include="System.Management" Version="9.0.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Compile Remove="Tools\**\*.cs" />
+    </ItemGroup>
+
 </Project>

@@ -226,6 +226,24 @@ public sealed class SqliteProductRepository(
         int pageSize,
         CancellationToken cancellationToken = default)
     {
+        return await GetPagedAsync(
+            new InventoryFilterParams
+            {
+                SearchQuery = searchQuery
+            },
+            pageIndex,
+            pageSize,
+            cancellationToken);
+    }
+
+    public async Task<PagedResult<Product>> GetPagedAsync(
+        InventoryFilterParams filters,
+        int pageIndex,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+
         if (pageIndex < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(pageIndex));
@@ -236,19 +254,69 @@ public sealed class SqliteProductRepository(
             throw new ArgumentOutOfRangeException(nameof(pageSize));
         }
 
+        ValidateFilters(filters);
+
         await using var dbContext =
             await dbContextFactory.CreateDbContextAsync(cancellationToken);
         var query = dbContext.Products.AsNoTracking();
 
-        if (!string.IsNullOrWhiteSpace(searchQuery))
+        if (!string.IsNullOrWhiteSpace(filters.SearchQuery))
         {
-            var search = searchQuery.Trim();
+            var search = filters.SearchQuery.Trim();
             query = query.Where(product =>
                 product.Name.Contains(search) ||
                 product.Sku.Contains(search) ||
                 product.Barcodes.Any(barcode =>
                     barcode.Value.Contains(search)));
         }
+
+        if (filters.DateFrom.HasValue)
+        {
+            var dateFromUtc = ToUtcStart(filters.DateFrom.Value);
+            query = filters.DateField == InventoryDateField.UpdatedAt
+                ? query.Where(product =>
+                    product.UpdatedAt >= dateFromUtc)
+                : query.Where(product =>
+                    product.CreatedAt >= dateFromUtc);
+        }
+
+        if (filters.DateTo.HasValue)
+        {
+            var dateToExclusiveUtc = ToUtcStart(
+                filters.DateTo.Value.Date.AddDays(1));
+            query = filters.DateField == InventoryDateField.UpdatedAt
+                ? query.Where(product =>
+                    product.UpdatedAt < dateToExclusiveUtc)
+                : query.Where(product =>
+                    product.CreatedAt < dateToExclusiveUtc);
+        }
+
+        if (filters.MinimumStock.HasValue)
+        {
+            var minimumStock = filters.MinimumStock.Value;
+            query = query.Where(product =>
+                (product.WarehouseStocks
+                    .Select(stock => (double?)stock.CurrentStock)
+                    .Sum() ?? 0d) >= minimumStock);
+        }
+
+        if (filters.MaximumStock.HasValue)
+        {
+            var maximumStock = filters.MaximumStock.Value;
+            query = query.Where(product =>
+                (product.WarehouseStocks
+                    .Select(stock => (double?)stock.CurrentStock)
+                    .Sum() ?? 0d) <= maximumStock);
+        }
+
+        query = filters.OperationalStatus switch
+        {
+            InventoryOperationalStatus.Active =>
+                query.Where(product => product.IsActive),
+            InventoryOperationalStatus.Inactive =>
+                query.Where(product => !product.IsActive),
+            _ => query
+        };
 
         var totalCount = await query.CountAsync(cancellationToken);
         var products = await query
@@ -266,6 +334,53 @@ public sealed class SqliteProductRepository(
             totalCount,
             pageIndex,
             pageSize);
+    }
+
+    private static void ValidateFilters(
+        InventoryFilterParams filters)
+    {
+        if (filters.DateFrom.HasValue &&
+            filters.DateTo.HasValue &&
+            filters.DateFrom.Value.Date >
+            filters.DateTo.Value.Date)
+        {
+            throw new ArgumentException(
+                "Start date cannot be after end date.",
+                nameof(filters));
+        }
+
+        if (filters.MinimumStock is < 0d ||
+            double.IsNaN(filters.MinimumStock ?? 0d) ||
+            double.IsInfinity(filters.MinimumStock ?? 0d))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(filters.MinimumStock));
+        }
+
+        if (filters.MaximumStock is < 0d ||
+            double.IsNaN(filters.MaximumStock ?? 0d) ||
+            double.IsInfinity(filters.MaximumStock ?? 0d))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(filters.MaximumStock));
+        }
+
+        if (filters.MinimumStock.HasValue &&
+            filters.MaximumStock.HasValue &&
+            filters.MinimumStock.Value > filters.MaximumStock.Value)
+        {
+            throw new ArgumentException(
+                "Minimum stock cannot be greater than maximum stock.",
+                nameof(filters));
+        }
+    }
+
+    private static DateTime ToUtcStart(DateTime value)
+    {
+        var localValue = DateTime.SpecifyKind(
+            value.Date,
+            DateTimeKind.Local);
+        return localValue.ToUniversalTime();
     }
 
     private static void Validate(Product product)

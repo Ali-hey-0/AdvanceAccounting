@@ -6,7 +6,13 @@ public interface IBackupService
 
     string GetDefaultBackupPath();
 
-    string ExportBackup(string targetPath);
+    string GetPreRenewalBackupPath();
 
-    void RestoreBackup(string sourcePath);
+    Task<string> ExportBackupAsync(
+        string targetPath,
+        CancellationToken cancellationToken = default);
+
+    Task RestoreBackupAsync(
+        string sourcePath,
+        CancellationToken cancellationToken = default);
 }

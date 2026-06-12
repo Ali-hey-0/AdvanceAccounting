@@ -53,6 +53,22 @@ public sealed class LanguageService
 
     public string T(string key)
     {
+        if (CommercializationTranslationCatalog.TryGet(
+                key,
+                CurrentLanguage,
+                out var commercializationTranslation))
+        {
+            return commercializationTranslation;
+        }
+
+        if (ProductionTranslationCatalog.TryGet(
+                key,
+                CurrentLanguage,
+                out var productionTranslation))
+        {
+            return productionTranslation;
+        }
+
         if (VisualTranslationCatalog.TryGet(
                 key,
                 CurrentLanguage,
@@ -290,6 +306,24 @@ public sealed class LanguageService
                 "نمای زنده فروش، سود، پرداخت‌ها و وضعیت انبار."),
             ["Refresh"] = new("Refresh", "به‌روزرسانی"),
             ["Loading"] = new("Loading...", "در حال بارگذاری..."),
+            ["StartingApplication"] = new(
+                "Preparing the application",
+                "در حال آماده‌سازی برنامه"),
+            ["StartingApplicationDescription"] = new(
+                "The local database is being validated and prepared. The window remains responsive during this operation.",
+                "پایگاه داده محلی در حال بررسی و آماده‌سازی است. پنجره در طول این عملیات پاسخ‌گو باقی می‌ماند."),
+            ["StartupRecoveryTitle"] = new(
+                "Database initialization failed",
+                "راه‌اندازی پایگاه داده ناموفق بود"),
+            ["StartupRecoveryMessage"] = new(
+                "The local database could not be prepared. Review the diagnostic log before continuing.",
+                "پایگاه داده محلی آماده نشد. پیش از ادامه، گزارش خطا را بررسی کنید."),
+            ["RecoveryMode"] = new(
+                "The application is in recovery mode.",
+                "برنامه در حالت بازیابی قرار دارد."),
+            ["DiagnosticLog"] = new(
+                "Diagnostic log",
+                "گزارش خطا"),
             ["DashboardLoadError"] = new(
                 "Dashboard data could not be loaded.",
                 "اطلاعات داشبورد بارگذاری نشد."),
@@ -854,6 +888,16 @@ public sealed class LanguageService
             ["DashboardSubtitle"] = "Canlı satış, kâr, ödeme ve stok göstergeleri.",
             ["Refresh"] = "Yenile",
             ["Loading"] = "Yükleniyor...",
+            ["StartingApplication"] = "Uygulama hazırlanıyor",
+            ["StartingApplicationDescription"] =
+                "Yerel veritabanı doğrulanıp hazırlanıyor. Bu işlem sırasında pencere yanıt vermeye devam eder.",
+            ["StartupRecoveryTitle"] =
+                "Veritabanı başlatılamadı",
+            ["StartupRecoveryMessage"] =
+                "Yerel veritabanı hazırlanamadı. Devam etmeden önce tanılama günlüğünü inceleyin.",
+            ["RecoveryMode"] =
+                "Uygulama kurtarma modunda.",
+            ["DiagnosticLog"] = "Tanılama günlüğü",
             ["DashboardLoadError"] = "Panel verileri yüklenemedi.",
             ["TodaysSales"] = "Bugünkü Satış",
             ["TodaysProfit"] = "Bugünkü Kâr",

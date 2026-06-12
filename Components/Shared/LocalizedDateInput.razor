@@ -82,7 +82,8 @@
         base.OnParametersSet();
     }
 
-    private async Task HandleChangeAsync(ChangeEventArgs eventArgs)
+    private async Task HandleChangeAsync(
+        ChangeEventArgs eventArgs)
     {
         var input = eventArgs.Value?.ToString();
 

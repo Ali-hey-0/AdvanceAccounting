@@ -22,4 +22,10 @@ public interface IProductRepository
         int pageIndex,
         int pageSize,
         CancellationToken cancellationToken = default);
+
+    Task<PagedResult<Product>> GetPagedAsync(
+        InventoryFilterParams filters,
+        int pageIndex,
+        int pageSize,
+        CancellationToken cancellationToken = default);
 }

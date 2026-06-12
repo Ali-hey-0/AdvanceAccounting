@@ -49,7 +49,15 @@ public static class MauiProgram
 		builder.Services.AddSingleton<PricingService>();
 		builder.Services.AddSingleton<LoyaltyService>();
 		builder.Services.AddSingleton<StartupState>();
+		builder.Services.AddSingleton<FirstRunState>();
 		builder.Services.AddSingleton<PasswordHasher>();
+		builder.Services.AddSingleton<
+			IDeviceFingerprintService,
+			DeviceFingerprintService>();
+		builder.Services.AddSingleton<
+			ILicenseValidator,
+			LicenseValidator>();
+		builder.Services.AddSingleton<LicenseRenewalService>();
 		builder.Services.AddSingleton<
 			IAuthenticationService,
 			AuthenticationService>();
@@ -66,6 +74,7 @@ public static class MauiProgram
 		builder.Services.AddSingleton<IWindowService, WindowService>();
 		builder.Services.AddSingleton<DataMigrationHelper>();
 		builder.Services.AddSingleton<DatabaseInitializationService>();
+		builder.Services.AddSingleton<ApplicationStartupService>();
 		builder.Services.AddSingleton<
 			IAuditLogRepository,
 			SqliteAuditLogRepository>();
@@ -127,46 +136,6 @@ public static class MauiProgram
 		builder.Logging.AddDebug();
 #endif
 
-		var app = builder.Build();
-
-		try
-		{
-			var databaseInitializer = app.Services
-				.GetRequiredService<DatabaseInitializationService>();
-
-			databaseInitializer
-				.InitializeAsync()
-				.GetAwaiter()
-				.GetResult();
-		}
-		catch (Exception ex)
-		{
-			System.Diagnostics.Debug.WriteLine($"Database initialization error: {ex.Message}");
-			System.Diagnostics.Debug.WriteLine($"Stack trace: {ex.StackTrace}");
-			string? logPath = null;
-
-			try
-			{
-				logPath = Path.Combine(
-					FileSystem.AppDataDirectory,
-					"app-error.log");
-				File.AppendAllText(
-					logPath,
-					$"[{DateTime.UtcNow:O}] " +
-					$"Database initialization error:{Environment.NewLine}" +
-					$"{ex}{Environment.NewLine}{Environment.NewLine}");
-			}
-			catch (Exception logException)
-			{
-				System.Diagnostics.Debug.WriteLine(
-					$"Startup log write failed: {logException}");
-			}
-
-			app.Services
-				.GetRequiredService<StartupState>()
-				.RecordDatabaseFailure(ex, logPath);
-		}
-
-		return app;
+		return builder.Build();
 	}
 }

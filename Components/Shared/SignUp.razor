@@ -1,0 +1,238 @@
+@inherits LocalizedComponentBase
+@inject IUserService UserService
+@inject IAuthenticationService AuthenticationService
+
+<section class="auth-card" aria-labelledby="signup-title">
+    <div class="auth-brand">
+        <div class="brand-mark">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="9" cy="8" r="4" />
+                <path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6" />
+            </svg>
+        </div>
+        <div>
+            <p class="eyebrow">@T("SecureWorkspace")</p>
+            <h1 id="signup-title" class="auth-title">
+                @T("CreateStandardAccount")
+            </h1>
+        </div>
+    </div>
+
+    <p class="auth-subtitle">
+        @T("StandardAccountSubtitle")
+    </p>
+
+    <EditForm Model="_form" OnValidSubmit="RegisterAsync">
+        <DataAnnotationsValidator />
+
+        <div class="auth-form">
+            <div class="field-group">
+                <label for="signup-full-name">@T("FullName")</label>
+                <InputText id="signup-full-name"
+                           class="form-control-erp"
+                           autocomplete="name"
+                           maxlength="200"
+                           @bind-Value="_form.FullName" />
+            </div>
+
+            <div class="field-group">
+                <label for="signup-username">@T("Username")</label>
+                <InputText id="signup-username"
+                           class="form-control-erp"
+                           autocomplete="username"
+                           maxlength="64"
+                           autocapitalize="off"
+                           spellcheck="false"
+                           @bind-Value="_form.Username" />
+                <small class="field-help">
+                    @T("UsernamePolicy")
+                </small>
+            </div>
+
+            <div class="field-group">
+                <label for="signup-email">@T("Email")</label>
+                <InputText id="signup-email"
+                           class="form-control-erp"
+                           type="email"
+                           inputmode="email"
+                           autocomplete="email"
+                           maxlength="254"
+                           autocapitalize="off"
+                           spellcheck="false"
+                           @bind-Value="_form.Email" />
+            </div>
+
+            <div class="field-group">
+                <label for="signup-password">@T("Password")</label>
+                <InputText id="signup-password"
+                           class="form-control-erp"
+                           type="password"
+                           autocomplete="new-password"
+                           maxlength="256"
+                           @bind-Value="_form.Password" />
+                <small class="field-help">@T("PasswordPolicy")</small>
+            </div>
+
+            <div class="field-group">
+                <label for="signup-confirm-password">
+                    @T("ConfirmPassword")
+                </label>
+                <InputText id="signup-confirm-password"
+                           class="form-control-erp"
+                           type="password"
+                           autocomplete="new-password"
+                           maxlength="256"
+                           @bind-Value="_form.ConfirmPassword" />
+            </div>
+
+            <div class="signup-role-notice" role="note">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3 4 6v5c0 5 3.4 8.8 8 10 4.6-1.2 8-5 8-10V6l-8-3Z" />
+                    <path d="M9 12l2 2 4-4" />
+                </svg>
+                <span>@T("StandardRoleNotice")</span>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                <div class="alert alert-error" role="alert">
+                    <span>@_errorMessage</span>
+                </div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(_successMessage))
+            {
+                <div class="alert alert-success" role="status">
+                    <span>@_successMessage</span>
+                </div>
+            }
+
+            <button class="primary-button auth-submit"
+                    type="submit"
+                    disabled="@_isSubmitting">
+                @(_isSubmitting
+                    ? T("CreatingAccount")
+                    : T("SignUp"))
+            </button>
+
+            <button class="auth-switch-button"
+                    type="button"
+                    disabled="@_isSubmitting"
+                    @onclick="ReturnToLoginAsync">
+                @T("AlreadyHaveAccount")
+            </button>
+        </div>
+    </EditForm>
+</section>
+
+@code {
+    [Parameter]
+    public EventCallback OnReturnToLogin { get; set; }
+
+    private readonly SignUpForm _form = new();
+    private string? _errorMessage;
+    private string? _successMessage;
+    private bool _isSubmitting;
+
+    private async Task RegisterAsync()
+    {
+        if (_isSubmitting)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        _successMessage = null;
+
+        if (!string.Equals(
+                _form.Password,
+                _form.ConfirmPassword,
+                StringComparison.Ordinal))
+        {
+            _errorMessage = T("PasswordsDoNotMatch");
+            return;
+        }
+
+        _isSubmitting = true;
+
+        try
+        {
+            var result = await UserService.CreatePublicUserAsync(
+                new AppUser
+                {
+                    FullName = _form.FullName,
+                    Username = _form.Username,
+                    Email = _form.Email
+                },
+                _form.Password);
+
+            if (!result.IsSuccess)
+            {
+                _errorMessage = T(GetMessageKey(result.Status));
+                return;
+            }
+
+            _successMessage = T("AccountCreated");
+
+            var signedIn = await AuthenticationService.LoginAsync(
+                _form.Username,
+                _form.Password);
+
+            if (!signedIn)
+            {
+                _errorMessage = T("AccountCreatedSignInRequired");
+            }
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private Task ReturnToLoginAsync()
+    {
+        return OnReturnToLogin.InvokeAsync();
+    }
+
+    private static string GetMessageKey(
+        UserRegistrationStatus status)
+    {
+        return status switch
+        {
+            UserRegistrationStatus.InvalidFullName =>
+                "InvalidFullName",
+            UserRegistrationStatus.InvalidUsername =>
+                "InvalidUsername",
+            UserRegistrationStatus.InvalidEmail =>
+                "InvalidEmail",
+            UserRegistrationStatus.InvalidPassword =>
+                "InvalidPassword",
+            UserRegistrationStatus.DuplicateUsername =>
+                "UsernameExists",
+            UserRegistrationStatus.DuplicateEmail =>
+                "EmailExists",
+            UserRegistrationStatus.DuplicateAccount =>
+                "AccountAlreadyExists",
+            UserRegistrationStatus.RegistrationUnavailable =>
+                "PublicRegistrationUnavailable",
+            _ => "RegistrationFailed"
+        };
+    }
+
+    private sealed class SignUpForm
+    {
+        public string FullName { get; set; } = string.Empty;
+
+        public string Username { get; set; } = string.Empty;
+
+        public string Email { get; set; } = string.Empty;
+
+        public string Password { get; set; } = string.Empty;
+
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+}

@@ -29,6 +29,12 @@ public sealed class PasswordHasher
             Convert.ToBase64String(hash));
     }
 
+    public bool MeetsPolicy(string? plainPassword)
+    {
+        return !string.IsNullOrWhiteSpace(plainPassword) &&
+               plainPassword.Length is >= 8 and <= 256;
+    }
+
     public bool Verify(string plainPassword, string encodedHash)
     {
         if (string.IsNullOrWhiteSpace(plainPassword) ||

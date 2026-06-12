@@ -3,6 +3,7 @@ using AdvancedAccounting.Modules.Core.Models;
 using AdvancedAccounting.Modules.Core.Repositories;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
+using System.Net.Mail;
 using System.Text.Json;
 
 namespace AdvancedAccounting.Modules.Core.Services;
@@ -148,6 +149,119 @@ public sealed class UserService(
         }
     }
 
+    public async Task<UserRegistrationResult> CreatePublicUserAsync(
+        AppUser user,
+        string plainPassword,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        var validationStatus = ValidatePublicRegistration(
+            user,
+            plainPassword);
+
+        if (validationStatus != UserRegistrationStatus.Success)
+        {
+            return new UserRegistrationResult(
+                false,
+                validationStatus);
+        }
+
+        await using var dbContext =
+            await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction =
+            await dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
+        try
+        {
+            var hasActiveManager = await dbContext.AppUsers
+                .AnyAsync(
+                    item =>
+                        item.Role == UserRole.SalesManager &&
+                        item.IsActive,
+                    cancellationToken);
+
+            if (!hasActiveManager)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new UserRegistrationResult(
+                    false,
+                    UserRegistrationStatus.RegistrationUnavailable);
+            }
+
+            var normalizedUsername =
+                NormalizeUsername(user.Username);
+            var normalizedEmail = NormalizeEmail(user.Email!);
+
+            if (await dbContext.AppUsers
+                    .IgnoreQueryFilters()
+                    .AnyAsync(
+                        item => item.Username == normalizedUsername,
+                        cancellationToken))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new UserRegistrationResult(
+                    false,
+                    UserRegistrationStatus.DuplicateUsername);
+            }
+
+            if (await dbContext.AppUsers
+                    .IgnoreQueryFilters()
+                    .AnyAsync(
+                        item => item.Email == normalizedEmail,
+                        cancellationToken))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new UserRegistrationResult(
+                    false,
+                    UserRegistrationStatus.DuplicateEmail);
+            }
+
+            user.Username = normalizedUsername;
+            user.Email = normalizedEmail;
+            PrepareNewUser(
+                user,
+                plainPassword,
+                UserRole.Salesperson);
+
+            dbContext.AppUsers.Add(user);
+            auditLogRepository.AddToContext(
+                dbContext,
+                "PUBLIC_USER_SIGN_UP",
+                nameof(AppUser),
+                user.Id.ToString(),
+                JsonSerializer.Serialize(new
+                {
+                    user.Username,
+                    user.Email,
+                    user.FullName,
+                    user.Role
+                }));
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return new UserRegistrationResult(
+                true,
+                UserRegistrationStatus.Success);
+        }
+        catch (DbUpdateException exception)
+            when (IsUniqueConstraintFailure(exception))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new UserRegistrationResult(
+                false,
+                UserRegistrationStatus.DuplicateAccount);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
     public async Task<bool> TerminateSalespersonAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
@@ -252,6 +366,9 @@ public sealed class UserService(
             : user.Id;
         user.Username = NormalizeUsername(user.Username);
         user.FullName = user.FullName.Trim();
+        user.Email = string.IsNullOrWhiteSpace(user.Email)
+            ? null
+            : NormalizeEmail(user.Email);
         user.PasswordHash = passwordHasher.Hash(plainPassword);
         user.Role = role;
         user.IsActive = true;
@@ -278,11 +395,74 @@ public sealed class UserService(
                 "Full name is required and cannot exceed 200 characters.",
                 nameof(user.FullName));
         }
+
+        if (!string.IsNullOrWhiteSpace(user.Email) &&
+            !IsValidEmail(user.Email))
+        {
+            throw new ArgumentException(
+                "Email address is invalid.",
+                nameof(user.Email));
+        }
+    }
+
+    private UserRegistrationStatus ValidatePublicRegistration(
+        AppUser user,
+        string plainPassword)
+    {
+        var fullName = user.FullName?.Trim() ?? string.Empty;
+
+        if (fullName.Length is < 2 or > 200 ||
+            fullName.Any(char.IsControl))
+        {
+            return UserRegistrationStatus.InvalidFullName;
+        }
+
+        var username = user.Username?.Trim() ?? string.Empty;
+
+        if (username.Length is < 3 or > 64 ||
+            username.Any(character =>
+                !char.IsLetterOrDigit(character) &&
+                character is not '.' and not '_' and not '-'))
+        {
+            return UserRegistrationStatus.InvalidUsername;
+        }
+
+        if (!IsValidEmail(user.Email))
+        {
+            return UserRegistrationStatus.InvalidEmail;
+        }
+
+        if (!passwordHasher.MeetsPolicy(plainPassword))
+        {
+            return UserRegistrationStatus.InvalidPassword;
+        }
+
+        return UserRegistrationStatus.Success;
     }
 
     private static string NormalizeUsername(string username)
     {
         return username.Trim().ToLowerInvariant();
+    }
+
+    private static string NormalizeEmail(string email)
+    {
+        return email.Trim().ToLowerInvariant();
+    }
+
+    private static bool IsValidEmail(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email) ||
+            email.Trim().Length > 254 ||
+            !MailAddress.TryCreate(email.Trim(), out var address))
+        {
+            return false;
+        }
+
+        return string.Equals(
+            address.Address,
+            email.Trim(),
+            StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsUniqueConstraintFailure(

@@ -6,6 +6,9 @@ namespace AdvancedAccounting.Components;
 public abstract class LocalizedLayoutComponentBase
     : LayoutComponentBase, IDisposable
 {
+    private int _renderPending;
+    private bool _disposed;
+
     [Inject]
     protected LanguageService LanguageService { get; set; } = null!;
 
@@ -22,12 +25,44 @@ public abstract class LocalizedLayoutComponentBase
 
     public virtual void Dispose()
     {
+        _disposed = true;
         LanguageService.OnLanguageChanged -= HandleLanguageChanged;
         GC.SuppressFinalize(this);
     }
 
     private void HandleLanguageChanged()
     {
-        _ = InvokeAsync(StateHasChanged);
+        RequestRender();
+    }
+
+    private void RequestRender()
+    {
+        if (_disposed ||
+            Interlocked.Exchange(ref _renderPending, 1) == 1)
+        {
+            return;
+        }
+
+        _ = RenderAsync();
+    }
+
+    private async Task RenderAsync()
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                Interlocked.Exchange(ref _renderPending, 0);
+
+                if (!_disposed)
+                {
+                    StateHasChanged();
+                }
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            Interlocked.Exchange(ref _renderPending, 0);
+        }
     }
 }

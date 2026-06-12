@@ -17,6 +17,11 @@ public interface IUserService
         string plainPassword,
         CancellationToken cancellationToken = default);
 
+    Task<UserRegistrationResult> CreatePublicUserAsync(
+        AppUser user,
+        string plainPassword,
+        CancellationToken cancellationToken = default);
+
     Task<bool> TerminateSalespersonAsync(
         Guid userId,
         CancellationToken cancellationToken = default);

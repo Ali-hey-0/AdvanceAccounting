@@ -38,8 +38,8 @@ public sealed class CloudBackupService(
 
         try
         {
-            await Task.Run(
-                () => backupService.ExportBackup(tempDatabasePath),
+            await backupService.ExportBackupAsync(
+                tempDatabasePath,
                 cancellationToken);
             var compressedBytes = await CreateArchiveAsync(
                 tempDatabasePath,

@@ -10,6 +10,8 @@ namespace AdvancedAccounting.Modules.Core.Data;
 
 public static class DatabaseSeeder
 {
+    public const string QaSeedEnvironmentVariable =
+        "ADVANCED_ACCOUNTING_ENABLE_QA_SEED";
     private const int SalesInvoiceCount = 48;
     private const int PurchaseInvoiceCount = 12;
     private const decimal MinimumTransactionAmount = 50_000m;
@@ -65,6 +67,15 @@ public static class DatabaseSeeder
     public static Task SeedDatabaseAsync(AppDbContext context)
     {
         return SeedDatabaseAsync(context, CancellationToken.None);
+    }
+
+    public static bool IsQaSeedingEnabled()
+    {
+        return bool.TryParse(
+                   Environment.GetEnvironmentVariable(
+                       QaSeedEnvironmentVariable),
+                   out var isEnabled) &&
+               isEnabled;
     }
 
     public static async Task SeedDatabaseAsync(
@@ -163,6 +174,7 @@ public static class DatabaseSeeder
                 Id = AdminUserId,
                 Username = "admin",
                 FullName = "Ali (System Administrator)",
+                Email = "admin@advancedaccounting.local",
                 PasswordHash = AdminPasswordHash,
                 Role = UserRole.SalesManager,
                 IsActive = true,
@@ -184,6 +196,7 @@ public static class DatabaseSeeder
                 Id = SellerUserId,
                 Username = "seller1",
                 FullName = "Reza (Sales Operator)",
+                Email = "seller1@advancedaccounting.local",
                 PasswordHash = SellerPasswordHash,
                 Role = UserRole.Salesperson,
                 IsActive = true,

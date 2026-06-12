@@ -25,58 +25,35 @@ public sealed class BackupService(
         return Path.Combine(backupDirectory, fileName);
     }
 
-    public string ExportBackup(string targetPath)
+    public string GetPreRenewalBackupPath()
+    {
+        var backupDirectory = Path.Combine(
+            FileSystem.AppDataDirectory,
+            "Backups");
+        var timestamp = DateTime.UtcNow.ToString(
+            "yyyyMMdd'T'HHmmssfff'Z'",
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        return Path.Combine(
+            backupDirectory,
+            $"AdvancedAccounting-pre-renewal-{timestamp}" +
+            BackupExtension);
+    }
+
+    public async Task<string> ExportBackupAsync(
+        string targetPath,
+        CancellationToken cancellationToken = default)
     {
         var normalizedTargetPath = NormalizeTargetPath(targetPath);
 
-        _operationLock.Wait();
+        await _operationLock.WaitAsync(cancellationToken);
 
         try
         {
-            if (!File.Exists(DatabasePath))
-            {
-                throw new FileNotFoundException(
-                    "The active accounting database does not exist.",
-                    DatabasePath);
-            }
-
-            if (PathsEqual(DatabasePath, normalizedTargetPath))
-            {
-                throw new InvalidOperationException(
-                    "The backup path cannot be the active database path.");
-            }
-
-            var targetDirectory = Path.GetDirectoryName(
-                normalizedTargetPath);
-
-            if (string.IsNullOrWhiteSpace(targetDirectory))
-            {
-                throw new ArgumentException(
-                    "A valid backup directory is required.",
-                    nameof(targetPath));
-            }
-
-            Directory.CreateDirectory(targetDirectory);
-
-            var stagingPath = Path.Combine(
-                targetDirectory,
-                $".{Path.GetFileName(normalizedTargetPath)}." +
-                $"{Guid.NewGuid():N}.tmp");
-
-            try
-            {
-                CreateConsistentBackup(stagingPath);
-                File.Move(
-                    stagingPath,
-                    normalizedTargetPath,
-                    overwrite: true);
-            }
-            finally
-            {
-                TryDelete(stagingPath);
-            }
-
-            return normalizedTargetPath;
+            return await Task.Run(
+                    () => ExportBackupCore(normalizedTargetPath),
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -84,63 +61,184 @@ public sealed class BackupService(
         }
     }
 
-    public void RestoreBackup(string sourcePath)
+    public async Task RestoreBackupAsync(
+        string sourcePath,
+        CancellationToken cancellationToken = default)
     {
         var normalizedSourcePath = NormalizeSourcePath(sourcePath);
 
-        _operationLock.Wait();
+        await _operationLock.WaitAsync(cancellationToken);
 
         try
         {
-            if (PathsEqual(normalizedSourcePath, DatabasePath))
+            await Task.Run(
+                    () => RestoreBackupCore(normalizedSourcePath),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            await AppendRestoreAuditAsync(
+                    normalizedSourcePath,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _operationLock.Release();
+        }
+    }
+
+    private string ExportBackupCore(string normalizedTargetPath)
+    {
+        if (!File.Exists(DatabasePath))
+        {
+            throw new FileNotFoundException(
+                "The active accounting database does not exist.",
+                DatabasePath);
+        }
+
+        if (PathsEqual(DatabasePath, normalizedTargetPath))
+        {
+            throw new InvalidOperationException(
+                "The backup path cannot be the active database path.");
+        }
+
+        var targetDirectory = Path.GetDirectoryName(
+            normalizedTargetPath);
+
+        if (string.IsNullOrWhiteSpace(targetDirectory))
+        {
+            throw new ArgumentException(
+                "A valid backup directory is required.",
+                nameof(normalizedTargetPath));
+        }
+
+        Directory.CreateDirectory(targetDirectory);
+
+        var stagingPath = Path.Combine(
+            targetDirectory,
+            $".{Path.GetFileName(normalizedTargetPath)}." +
+            $"{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            CreateConsistentBackup(stagingPath);
+            File.Move(
+                stagingPath,
+                normalizedTargetPath,
+                overwrite: true);
+        }
+        finally
+        {
+            TryDelete(stagingPath);
+        }
+
+        return normalizedTargetPath;
+    }
+
+    private void RestoreBackupCore(string normalizedSourcePath)
+    {
+        if (PathsEqual(normalizedSourcePath, DatabasePath))
+        {
+            throw new InvalidOperationException(
+                "The selected backup is already the active database.");
+        }
+
+        ValidateDatabase(normalizedSourcePath);
+        Directory.CreateDirectory(FileSystem.AppDataDirectory);
+
+        var stagingPath = Path.Combine(
+            FileSystem.AppDataDirectory,
+            $".restore-{Guid.NewGuid():N}{BackupExtension}");
+        var rollbackPath = Path.Combine(
+            FileSystem.AppDataDirectory,
+            $".rollback-{Guid.NewGuid():N}{BackupExtension}");
+        var activeDatabaseMoved = false;
+        var replacementInstalled = false;
+        var cleanupRollback = true;
+
+        try
+        {
+            File.Copy(
+                normalizedSourcePath,
+                stagingPath,
+                overwrite: true);
+            ValidateDatabase(stagingPath);
+
+            PrepareActiveDatabaseForReplacement();
+            SqliteConnection.ClearAllPools();
+            DeleteDatabaseSidecars(DatabasePath);
+
+            if (File.Exists(DatabasePath))
             {
-                throw new InvalidOperationException(
-                    "The selected backup is already the active database.");
+                File.Move(
+                    DatabasePath,
+                    rollbackPath,
+                    overwrite: true);
+                activeDatabaseMoved = true;
             }
 
-            ValidateDatabase(normalizedSourcePath);
+            File.Move(
+                stagingPath,
+                DatabasePath,
+                overwrite: true);
+            replacementInstalled = true;
+            ValidateDatabase(DatabasePath);
+            DeleteIfExists(rollbackPath);
+        }
+        catch (Exception restoreException)
+        {
+            SqliteConnection.ClearAllPools();
+            DeleteDatabaseSidecars(DatabasePath);
 
-            Directory.CreateDirectory(FileSystem.AppDataDirectory);
-
-            var stagingPath = Path.Combine(
-                FileSystem.AppDataDirectory,
-                $".restore-{Guid.NewGuid():N}{BackupExtension}");
-            var rollbackPath = Path.Combine(
-                FileSystem.AppDataDirectory,
-                $".rollback-{Guid.NewGuid():N}{BackupExtension}");
-            var activeDatabaseMoved = false;
-            var replacementInstalled = false;
-            var cleanupRollback = true;
-
-            try
+            if (activeDatabaseMoved &&
+                File.Exists(rollbackPath))
             {
-                File.Copy(
-                    normalizedSourcePath,
-                    stagingPath,
-                    overwrite: true);
-                ValidateDatabase(stagingPath);
-
-                PrepareActiveDatabaseForReplacement();
-                SqliteConnection.ClearAllPools();
-                DeleteDatabaseSidecars(DatabasePath);
-
-                if (File.Exists(DatabasePath))
+                try
                 {
+                    DeleteIfExists(DatabasePath);
                     File.Move(
-                        DatabasePath,
                         rollbackPath,
+                        DatabasePath,
                         overwrite: true);
-                    activeDatabaseMoved = true;
                 }
+                catch (Exception rollbackException)
+                {
+                    cleanupRollback = false;
 
-                File.Move(
-                    stagingPath,
-                    DatabasePath,
-                    overwrite: true);
-                replacementInstalled = true;
-                ValidateDatabase(DatabasePath);
+                    throw new AggregateException(
+                        "Restore failed and automatic rollback also " +
+                        $"failed. Recovery file: {rollbackPath}",
+                        restoreException,
+                        rollbackException);
+                }
+            }
+            else if (replacementInstalled)
+            {
+                DeleteIfExists(DatabasePath);
+            }
 
-                auditLogRepository.AppendAsync(
+            throw;
+        }
+        finally
+        {
+            TryDelete(stagingPath);
+
+            if (cleanupRollback)
+            {
+                TryDelete(rollbackPath);
+            }
+
+            SqliteConnection.ClearAllPools();
+        }
+    }
+
+    private async Task AppendRestoreAuditAsync(
+        string normalizedSourcePath,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await auditLogRepository.AppendAsync(
                     "RESTORE_BACKUP",
                     "Database",
                     LocalDatabasePaths.DatabaseFileName,
@@ -149,59 +247,14 @@ public sealed class BackupService(
                         SourceFile = Path.GetFileName(
                             normalizedSourcePath),
                         RestoredAtUtc = DateTime.UtcNow
-                    })).GetAwaiter().GetResult();
-
-                DeleteIfExists(rollbackPath);
-            }
-            catch (Exception restoreException)
-            {
-                SqliteConnection.ClearAllPools();
-                DeleteDatabaseSidecars(DatabasePath);
-
-                if (activeDatabaseMoved &&
-                    File.Exists(rollbackPath))
-                {
-                    try
-                    {
-                        DeleteIfExists(DatabasePath);
-                        File.Move(
-                            rollbackPath,
-                            DatabasePath,
-                            overwrite: true);
-                    }
-                    catch (Exception rollbackException)
-                    {
-                        cleanupRollback = false;
-
-                        throw new AggregateException(
-                            "Restore failed and automatic rollback also " +
-                            $"failed. Recovery file: {rollbackPath}",
-                            restoreException,
-                            rollbackException);
-                    }
-                }
-                else if (replacementInstalled)
-                {
-                    DeleteIfExists(DatabasePath);
-                }
-
-                throw;
-            }
-            finally
-            {
-                TryDelete(stagingPath);
-
-                if (cleanupRollback)
-                {
-                    TryDelete(rollbackPath);
-                }
-
-                SqliteConnection.ClearAllPools();
-            }
+                    }),
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
-        finally
+        catch (Exception exception)
         {
-            _operationLock.Release();
+            System.Diagnostics.Debug.WriteLine(
+                $"Restore audit logging failed: {exception}");
         }
     }
 

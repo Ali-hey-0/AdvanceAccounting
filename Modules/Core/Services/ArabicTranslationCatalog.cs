@@ -24,6 +24,16 @@ internal static class ArabicTranslationCatalog
             ["DashboardSubtitle"] = "مؤشرات مباشرة للمبيعات والأرباح والمدفوعات والمخزون.",
             ["Refresh"] = "تحديث",
             ["Loading"] = "جار التحميل...",
+            ["StartingApplication"] = "جار تجهيز التطبيق",
+            ["StartingApplicationDescription"] =
+                "يتم التحقق من قاعدة البيانات المحلية وتجهيزها، وستبقى النافذة مستجيبة أثناء العملية.",
+            ["StartupRecoveryTitle"] =
+                "تعذر تهيئة قاعدة البيانات",
+            ["StartupRecoveryMessage"] =
+                "تعذر تجهيز قاعدة البيانات المحلية. راجع سجل التشخيص قبل المتابعة.",
+            ["RecoveryMode"] =
+                "التطبيق في وضع الاسترداد.",
+            ["DiagnosticLog"] = "سجل التشخيص",
             ["DashboardLoadError"] = "تعذر تحميل بيانات لوحة المعلومات.",
             ["TodaysSales"] = "مبيعات اليوم",
             ["TodaysProfit"] = "أرباح اليوم",

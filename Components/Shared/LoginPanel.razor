@@ -3,6 +3,12 @@
 @inject IUserService UserService
 @inject StartupState StartupState
 
+@if (_showSignUp)
+{
+    <SignUp OnReturnToLogin="ShowLogin" />
+}
+else
+{
 <section class="auth-card" aria-labelledby="auth-title">
     <div class="auth-brand">
         <div class="brand-mark">
@@ -88,15 +94,27 @@
                             ? T("CreateManager")
                             : T("SignIn"))
                 </button>
+
+                @if (!_isFirstRun)
+                {
+                    <button class="auth-switch-button"
+                            type="button"
+                            disabled="@_isSubmitting"
+                            @onclick="ShowSignUp">
+                        @T("NoAccountSignUp")
+                    </button>
+                }
             </div>
         </EditForm>
     }
 </section>
+}
 
 @code {
     private readonly LoginForm _form = new();
     private bool _isFirstRun;
     private bool _isSubmitting;
+    private bool _showSignUp;
     private string? _errorMessage;
 
     protected override async Task OnInitializedAsync()
@@ -165,6 +183,18 @@
         {
             _isSubmitting = false;
         }
+    }
+
+    private void ShowSignUp()
+    {
+        _errorMessage = null;
+        _showSignUp = true;
+    }
+
+    private void ShowLogin()
+    {
+        _errorMessage = null;
+        _showSignUp = false;
     }
 
     private sealed class LoginForm

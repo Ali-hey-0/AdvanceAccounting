@@ -1,0 +1,313 @@
+@inherits LocalizedComponentBase
+@inject ILicenseValidator LicenseValidator
+@inject LicenseRenewalService LicenseRenewalService
+@inject IAuthenticationService AuthenticationService
+@inject IJSRuntime JsRuntime
+
+<section class="panel license-management-panel"
+         aria-labelledby="license-settings-title">
+    <div class="license-management-heading">
+        <div>
+            <p class="eyebrow">@T("LicenseManagement")</p>
+            <h2 id="license-settings-title">
+                @T("LicenseStatusAndRenewal")
+            </h2>
+            <p>@T("LicenseManagementSubtitle")</p>
+        </div>
+
+        @if (LicenseValidator.CurrentLicense is { } headingLicense)
+        {
+            <span class="@GetLicenseBadgeClass(
+                headingLicense.LicenseType)">
+                @T(headingLicense.LicenseType == LicenseType.Premium
+                    ? "LicensePremium"
+                    : "LicenseFree")
+            </span>
+        }
+    </div>
+
+    <div class="license-metric-grid">
+        <article class="license-metric-card">
+            <span>@T("ActiveLicenseTier")</span>
+            <strong>
+                @GetLicenseTypeText()
+            </strong>
+        </article>
+
+        <article class="license-metric-card">
+            <span>@T("LicenseExpires")</span>
+            <strong>
+                @GetExpirationText()
+            </strong>
+        </article>
+
+        <article class="license-metric-card">
+            <span>@T("DaysRemaining")</span>
+            <strong class="@GetCountdownClass()">
+                @Number(GetDaysRemaining())
+            </strong>
+        </article>
+    </div>
+
+    <div class="license-fingerprint-panel">
+        <div>
+            <span>@T("DeviceFingerprint")</span>
+            @if (_isLoadingFingerprint)
+            {
+                <strong>@T("Loading")</strong>
+            }
+            else
+            {
+                <code>@_deviceFingerprint</code>
+            }
+        </div>
+
+        <button class="secondary-button"
+                type="button"
+                disabled="@(_isLoadingFingerprint ||
+                            string.IsNullOrWhiteSpace(_deviceFingerprint))"
+                @onclick="CopyFingerprintAsync">
+            @T("CopyFingerprint")
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <div class="alert alert-success" role="status">
+            <span>@_successMessage</span>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-error" role="alert">
+            <span>@_errorMessage</span>
+        </div>
+    }
+
+    <div class="license-renewal-card">
+        <div>
+            <h3>@T("EnterNewLicenseKey")</h3>
+            <p>@T("RenewalBackupNotice")</p>
+        </div>
+
+        <div class="field-group">
+            <label for="renewal-license-key">
+                @T("LicenseKey")
+            </label>
+            <div class="secret-input-shell">
+                <input id="renewal-license-key"
+                       class="form-control-erp"
+                       type="@(_showLicenseKey ? "text" : "password")"
+                       autocomplete="new-password"
+                       autocapitalize="off"
+                       spellcheck="false"
+                       maxlength="4096"
+                       @bind="_licenseKey"
+                       @bind:event="oninput" />
+                <button class="secret-toggle-button"
+                        type="button"
+                        aria-label="@T(_showLicenseKey
+                            ? "HideLicenseKey"
+                            : "ShowLicenseKey")"
+                        title="@T(_showLicenseKey
+                            ? "HideLicenseKey"
+                            : "ShowLicenseKey")"
+                        @onclick="ToggleLicenseKeyVisibility">
+                    @if (_showLicenseKey)
+                    {
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 4.2A10.8 10.8 0 0 1 12 4c5.5 0 9 5 9 8a12 12 0 0 1-2.2 3.6M6.6 6.6C4.3 8 3 10.2 3 12c0 3 3.5 8 9 8 1.3 0 2.5-.3 3.5-.8" />
+                        </svg>
+                    }
+                    else
+                    {
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M3 12c0-3 3.5-8 9-8s9 5 9 8-3.5 8-9 8-9-5-9-8Z" />
+                            <circle cx="12" cy="12" r="2.5" />
+                        </svg>
+                    }
+                </button>
+            </div>
+        </div>
+
+        <button class="primary-button license-renewal-submit"
+                type="button"
+                disabled="@(_isRenewing ||
+                            !AuthenticationService.IsManager ||
+                            string.IsNullOrWhiteSpace(_licenseKey))"
+                @onclick="RenewLicenseAsync">
+            @(_isRenewing
+                ? T("ApplyingLicense")
+                : T("ApplyAndActivate"))
+        </button>
+
+        @if (!AuthenticationService.IsManager)
+        {
+            <small class="field-help">
+                @T("ManagerRequiredForRenewal")
+            </small>
+        }
+    </div>
+</section>
+
+@code {
+    private string _deviceFingerprint = string.Empty;
+    private string _licenseKey = string.Empty;
+    private string? _successMessage;
+    private string? _errorMessage;
+    private bool _isLoadingFingerprint = true;
+    private bool _isRenewing;
+    private bool _showLicenseKey;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        LicenseValidator.LicenseStateChanged +=
+            HandleLicenseStateChanged;
+
+        try
+        {
+            _deviceFingerprint =
+                await LicenseValidator.GetDeviceFingerprintAsync();
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isLoadingFingerprint = false;
+        }
+    }
+
+    private async Task CopyFingerprintAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_deviceFingerprint))
+        {
+            return;
+        }
+
+        await JsRuntime.InvokeVoidAsync(
+            "erpShell.copyText",
+            _deviceFingerprint);
+        _errorMessage = null;
+        _successMessage = T("FingerprintCopied");
+    }
+
+    private async Task RenewLicenseAsync()
+    {
+        if (_isRenewing ||
+            !AuthenticationService.IsManager)
+        {
+            return;
+        }
+
+        _isRenewing = true;
+        _successMessage = null;
+        _errorMessage = null;
+
+        try
+        {
+            var result = await LicenseRenewalService.RenewAsync(
+                _licenseKey);
+
+            if (!result.IsSuccess)
+            {
+                _errorMessage = T(result.MessageKey);
+
+                if (!string.IsNullOrWhiteSpace(result.ErrorDetail))
+                {
+                    _errorMessage =
+                        $"{_errorMessage} {result.ErrorDetail}";
+                }
+
+                return;
+            }
+
+            _licenseKey = string.Empty;
+            _showLicenseKey = false;
+            _successMessage = string.Format(
+                T("LicenseRenewedWithBackup"),
+                result.BackupPath ?? string.Empty);
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isRenewing = false;
+        }
+    }
+
+    private string GetLicenseTypeText()
+    {
+        return LicenseValidator.CurrentLicense is { } license
+            ? T(license.LicenseType == LicenseType.Premium
+                ? "LicensePremium"
+                : "LicenseFree")
+            : T("LicenseUnavailable");
+    }
+
+    private string GetExpirationText()
+    {
+        return LicenseValidator.CurrentLicense is { } license
+            ? LanguageService.FormatDate(
+                license.ExpirationDate.ToLocalTime(),
+                "yyyy/MM/dd")
+            : T("NotAvailable");
+    }
+
+    private int GetDaysRemaining()
+    {
+        var expiration =
+            LicenseValidator.CurrentLicense?.ExpirationDate;
+
+        if (!expiration.HasValue)
+        {
+            return 0;
+        }
+
+        return Math.Max(
+            0,
+            (int)Math.Ceiling(
+                (expiration.Value - DateTime.UtcNow).TotalDays));
+    }
+
+    private string GetCountdownClass()
+    {
+        var days = GetDaysRemaining();
+
+        return days <= 3
+            ? "license-countdown-critical"
+            : days <= 14
+                ? "license-countdown-warning"
+                : string.Empty;
+    }
+
+    private static string GetLicenseBadgeClass(
+        LicenseType licenseType)
+    {
+        return licenseType == LicenseType.Premium
+            ? "license-tier-badge license-tier-premium"
+            : "license-tier-badge license-tier-free";
+    }
+
+    private void ToggleLicenseKeyVisibility()
+    {
+        _showLicenseKey = !_showLicenseKey;
+    }
+
+    private void HandleLicenseStateChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public override void Dispose()
+    {
+        LicenseValidator.LicenseStateChanged -=
+            HandleLicenseStateChanged;
+        base.Dispose();
+    }
+}

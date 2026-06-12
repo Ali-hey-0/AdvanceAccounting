@@ -47,6 +47,9 @@ appsettings.local.json
 .env
 .env.local
 launchSettings.json
+*.pem
+*.pfx
+*.key
 
 # MAUI specific
 .maui/

@@ -3,13 +3,58 @@
 @inject ThemeService ThemeService
 @inject IAuthenticationService AuthenticationService
 @inject StartupState StartupState
+@inject ILicenseValidator LicenseValidator
+@inject FirstRunState FirstRunState
 
 <div class="@GetRootClasses()"
      dir="@LanguageService.Direction"
      lang="@LanguageService.CurrentLanguage">
     <WindowChrome />
 
-    @if (!AuthenticationService.IsAuthenticated)
+    @if (StartupState.IsInitializing)
+    {
+        <main class="auth-shell startup-shell"
+              aria-live="polite"
+              aria-busy="true">
+            <section class="auth-card startup-card">
+                <div class="startup-spinner" aria-hidden="true"></div>
+                <p class="eyebrow">@T("LocalDatabase")</p>
+                <h1 class="auth-title">@T("StartingApplication")</h1>
+                <p class="auth-subtitle">
+                    @T("StartingApplicationDescription")
+                </p>
+            </section>
+        </main>
+    }
+    else if (StartupState.HasDatabaseError)
+    {
+        <main class="auth-shell startup-shell">
+            <section class="auth-card startup-card">
+                <div class="alert alert-error" role="alert">
+                    <strong>@T("StartupRecoveryTitle")</strong>
+                    <span>@T("StartupRecoveryMessage")</span>
+                    @if (!string.IsNullOrWhiteSpace(
+                            StartupState.DiagnosticLogPath))
+                    {
+                        <code>@StartupState.DiagnosticLogPath</code>
+                    }
+                </div>
+            </section>
+        </main>
+    }
+    else if (!LicenseValidator.IsLicenseValid)
+    {
+        <main class="auth-shell">
+            <LicenseActivation />
+        </main>
+    }
+    else if (FirstRunState.RequiresRegistration)
+    {
+        <main class="auth-shell">
+            <Register />
+        </main>
+    }
+    else if (!AuthenticationService.IsAuthenticated)
     {
         <main class="auth-shell">
             <LoginPanel />
@@ -109,16 +154,57 @@
                     </div>
                 </header>
 
-                <main class="page-content">
-                    @if (StartupState.HasDatabaseError)
-                    {
-                        <div class="alert alert-error recovery-banner"
-                             role="alert">
-                            <strong>@T("StartupRecoveryTitle")</strong>
-                            <span>@T("RecoveryMode")</span>
-                        </div>
-                    }
+                @if (ShouldShowLicenseExpiryBanner)
+                {
+                    <section class="@GetLicenseBannerClass()"
+                             role="@LicenseBannerRole"
+                             aria-live="@LicenseBannerAriaLive">
+                        <svg class="license-expiry-icon"
+                             viewBox="0 0 24 24"
+                             aria-hidden="true">
+                            <path d="M12 3 2.8 19h18.4L12 3Z" />
+                            <path d="M12 9v4M12 17h.01" />
+                        </svg>
 
+                        <div class="license-expiry-copy">
+                            <strong>
+                                @(IsLicenseExpiryCritical
+                                    ? T("LicenseExpiryCriticalTitle")
+                                    : T("LicenseExpiryWarningTitle"))
+                            </strong>
+                            <span>
+                                @string.Format(
+                                    T(IsLicenseExpiryCritical
+                                        ? "LicenseExpiryCriticalMessage"
+                                        : "LicenseExpiryWarningMessage"),
+                                    LanguageService.FormatNumber(
+                                        (decimal)LicenseDaysRemaining,
+                                        "N0"))
+                            </span>
+                        </div>
+
+                        <a class="license-expiry-action"
+                           href="settings">
+                            @T("RenewLicenseNow")
+                        </a>
+
+                        @if (!IsLicenseExpiryCritical)
+                        {
+                            <button class="license-expiry-dismiss"
+                                    type="button"
+                                    aria-label="@T("Dismiss")"
+                                    title="@T("Dismiss")"
+                                    @onclick="DismissLicenseWarning">
+                                <svg viewBox="0 0 24 24"
+                                     aria-hidden="true">
+                                    <path d="M6 6l12 12M18 6 6 18" />
+                                </svg>
+                            </button>
+                        }
+                    </section>
+                }
+
+                <main class="page-content">
                     @Body
                 </main>
             </div>
@@ -132,10 +218,63 @@
 @code {
     private bool _isSidebarOpen;
     private DateTime _localNow = DateTime.Now;
-    private System.Threading.Timer? _clockTimer;
+    private readonly CancellationTokenSource _clockCancellation = new();
+    private Task? _clockTask;
+    private DateTime? _dismissedLicenseExpiration;
+    private int _renderPending;
+    private bool _disposed;
 
     private bool IsDarkTheme =>
         ThemeService.CurrentTheme.Id is "dark" or "midnight";
+
+    private int LicenseDaysRemaining
+    {
+        get
+        {
+            var expiration =
+                LicenseValidator.CurrentLicense?.ExpirationDate;
+
+            if (!expiration.HasValue)
+            {
+                return int.MaxValue;
+            }
+
+            return Math.Max(
+                0,
+                (int)Math.Ceiling(
+                    (expiration.Value -
+                     _localNow.ToUniversalTime()).TotalDays));
+        }
+    }
+
+    private bool IsLicenseExpiryCritical =>
+        LicenseDaysRemaining <= 3;
+
+    private bool ShouldShowLicenseExpiryBanner
+    {
+        get
+        {
+            var license = LicenseValidator.CurrentLicense;
+
+            if (!AuthenticationService.IsManager ||
+                !LicenseValidator.IsLicenseValid ||
+                license is null ||
+                LicenseDaysRemaining > 14)
+            {
+                return false;
+            }
+
+            return IsLicenseExpiryCritical ||
+                   _dismissedLicenseExpiration !=
+                   license.ExpirationDate;
+        }
+    }
+
+    private string LicenseBannerRole =>
+        IsLicenseExpiryCritical ? "alert" : "status";
+
+    private string LicenseBannerAriaLive =>
+        IsLicenseExpiryCritical ? "assertive" : "polite";
 
     protected override void OnInitialized()
     {
@@ -144,18 +283,11 @@
         ThemeService.ThemeChanged += HandleThemeChanged;
         AuthenticationService.AuthenticationStateChanged +=
             HandleAuthenticationStateChanged;
-        _clockTimer = new System.Threading.Timer(
-            _state =>
-            {
-                _ = InvokeAsync(() =>
-                {
-                    _localNow = DateTime.Now;
-                    StateHasChanged();
-                });
-            },
-            null,
-            TimeSpan.FromSeconds(30),
-            TimeSpan.FromMinutes(1));
+        StartupState.StateChanged += HandleStartupStateChanged;
+        LicenseValidator.LicenseStateChanged +=
+            HandleLicenseStateChanged;
+        FirstRunState.StateChanged += HandleFirstRunStateChanged;
+        _clockTask = RunClockAsync(_clockCancellation.Token);
     }
 
     protected override async Task OnAfterRenderAsync(
@@ -210,27 +342,117 @@
 
     private void HandleLayoutChanged()
     {
-        _ = InvokeAsync(StateHasChanged);
+        RequestRender();
     }
 
     private void HandleThemeChanged()
     {
-        _ = InvokeAsync(StateHasChanged);
+        RequestRender();
     }
 
     private void HandleAuthenticationStateChanged()
     {
         _isSidebarOpen = false;
-        _ = InvokeAsync(StateHasChanged);
+        _dismissedLicenseExpiration = null;
+        RequestRender();
+    }
+
+    private void HandleStartupStateChanged()
+    {
+        RequestRender();
+    }
+
+    private void HandleLicenseStateChanged()
+    {
+        _dismissedLicenseExpiration = null;
+        RequestRender();
+    }
+
+    private void HandleFirstRunStateChanged()
+    {
+        RequestRender();
+    }
+
+    private string GetLicenseBannerClass()
+    {
+        return IsLicenseExpiryCritical
+            ? "license-expiry-banner license-expiry-critical"
+            : "license-expiry-banner license-expiry-warning";
+    }
+
+    private void DismissLicenseWarning()
+    {
+        if (IsLicenseExpiryCritical)
+        {
+            return;
+        }
+
+        _dismissedLicenseExpiration =
+            LicenseValidator.CurrentLicense?.ExpirationDate;
+    }
+
+    private async Task RunClockAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                _localNow = DateTime.Now;
+                await RequestRenderAsync();
+            }
+        }
+        catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private void RequestRender()
+    {
+        if (_disposed ||
+            Interlocked.Exchange(ref _renderPending, 1) == 1)
+        {
+            return;
+        }
+
+        _ = RequestRenderAsync();
+    }
+
+    private async Task RequestRenderAsync()
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                Interlocked.Exchange(ref _renderPending, 0);
+
+                if (!_disposed)
+                {
+                    StateHasChanged();
+                }
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            Interlocked.Exchange(ref _renderPending, 0);
+        }
     }
 
     public override void Dispose()
     {
+        _disposed = true;
         LayoutService.LayoutChanged -= HandleLayoutChanged;
         ThemeService.ThemeChanged -= HandleThemeChanged;
         AuthenticationService.AuthenticationStateChanged -=
             HandleAuthenticationStateChanged;
-        _clockTimer?.Dispose();
+        StartupState.StateChanged -= HandleStartupStateChanged;
+        LicenseValidator.LicenseStateChanged -=
+            HandleLicenseStateChanged;
+        FirstRunState.StateChanged -= HandleFirstRunStateChanged;
+        _clockCancellation.Cancel();
+        _clockCancellation.Dispose();
         base.Dispose();
     }
 }

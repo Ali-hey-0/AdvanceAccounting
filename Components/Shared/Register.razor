@@ -1,0 +1,158 @@
+@inherits LocalizedComponentBase
+@inject IUserService UserService
+@inject IAuthenticationService AuthenticationService
+@inject FirstRunState FirstRunState
+
+<section class="auth-card" aria-labelledby="register-title">
+    <div class="auth-brand">
+        <div class="brand-mark">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="9" cy="8" r="4" />
+                <path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6" />
+            </svg>
+        </div>
+        <div>
+            <p class="eyebrow">@T("SecureWorkspace")</p>
+            <h1 id="register-title" class="auth-title">
+                @T("InitialAdministrator")
+            </h1>
+        </div>
+    </div>
+
+    <p class="auth-subtitle">
+        @T("InitialAdministratorSubtitle")
+    </p>
+
+    <EditForm Model="_form" OnValidSubmit="RegisterAsync">
+        <DataAnnotationsValidator />
+
+        <div class="auth-form">
+            <div class="field-group">
+                <label for="register-full-name">@T("FullName")</label>
+                <InputText id="register-full-name"
+                           class="form-control-erp"
+                           autocomplete="name"
+                           @bind-Value="_form.FullName" />
+            </div>
+
+            <div class="field-group">
+                <label for="register-username">@T("Username")</label>
+                <InputText id="register-username"
+                           class="form-control-erp"
+                           autocomplete="username"
+                           @bind-Value="_form.Username" />
+            </div>
+
+            <div class="field-group">
+                <label for="register-password">@T("Password")</label>
+                <InputText id="register-password"
+                           class="form-control-erp"
+                           type="password"
+                           autocomplete="new-password"
+                           @bind-Value="_form.Password" />
+                <small class="field-help">@T("PasswordPolicy")</small>
+            </div>
+
+            <div class="field-group">
+                <label for="register-confirm-password">
+                    @T("ConfirmPassword")
+                </label>
+                <InputText id="register-confirm-password"
+                           class="form-control-erp"
+                           type="password"
+                           autocomplete="new-password"
+                           @bind-Value="_form.ConfirmPassword" />
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                <div class="alert alert-error" role="alert">
+                    <span>@_errorMessage</span>
+                </div>
+            }
+
+            <button class="primary-button auth-submit"
+                    type="submit"
+                    disabled="@_isSubmitting">
+                @(_isSubmitting
+                    ? T("CreatingAdministrator")
+                    : T("CreateManager"))
+            </button>
+        </div>
+    </EditForm>
+</section>
+
+@code {
+    private readonly RegistrationForm _form = new();
+    private bool _isSubmitting;
+    private string? _errorMessage;
+
+    private async Task RegisterAsync()
+    {
+        if (_isSubmitting)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+
+        if (!string.Equals(
+                _form.Password,
+                _form.ConfirmPassword,
+                StringComparison.Ordinal))
+        {
+            _errorMessage = T("PasswordsDoNotMatch");
+            return;
+        }
+
+        _isSubmitting = true;
+
+        try
+        {
+            var created = await UserService.CreateInitialManagerAsync(
+                new AppUser
+                {
+                    Username = _form.Username,
+                    FullName = _form.FullName
+                },
+                _form.Password);
+
+            if (!created)
+            {
+                await FirstRunState.RefreshAsync();
+                _errorMessage = T("UsernameExists");
+                return;
+            }
+
+            FirstRunState.MarkRegistrationCompleted();
+
+            var signedIn = await AuthenticationService.LoginAsync(
+                _form.Username,
+                _form.Password);
+
+            if (!signedIn)
+            {
+                _errorMessage = T("InvalidCredentials");
+            }
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private sealed class RegistrationForm
+    {
+        public string FullName { get; set; } = string.Empty;
+
+        public string Username { get; set; } = string.Empty;
+
+        public string Password { get; set; } = string.Empty;
+
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+}

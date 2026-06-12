@@ -234,6 +234,7 @@ public sealed class AuthenticationService(
             Id = source.Id,
             Username = source.Username,
             FullName = source.FullName,
+            Email = source.Email,
             PasswordHash = string.Empty,
             Role = source.Role,
             IsActive = source.IsActive,

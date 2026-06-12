@@ -2,6 +2,8 @@ using Microsoft.Maui.ApplicationModel;
 
 #if WINDOWS
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
 using Windows.Graphics;
 using WinRT.Interop;
@@ -9,7 +11,9 @@ using WinRT.Interop;
 
 namespace AdvancedAccounting.Modules.Core.Services;
 
-public sealed class WindowService : IWindowService
+public sealed class WindowService(
+    IAuthenticationService authenticationService)
+    : IWindowService
 {
     private const int NormalWidth = 1280;
     private const int NormalHeight = 800;
@@ -21,6 +25,16 @@ public sealed class WindowService : IWindowService
     private const uint WmGetMinMaxInfo = 0x0024;
     private const uint WmNcLButtonDown = 0x00A1;
     private const nuint HtCaption = 2;
+    private const int GwlStyle = -16;
+    private const long WsCaption = 0x00C00000L;
+    private const long WsSystemMenu = 0x00080000L;
+    private const int DwmWindowAttributeBorderColor = 34;
+    private const uint DwmColorNone = 0xFFFFFFFE;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpFrameChanged = 0x0020;
     private static readonly nuint SubclassId = 0x41414343;
     private AppWindow? _appWindow;
     private nint _windowHandle;
@@ -28,7 +42,19 @@ public sealed class WindowService : IWindowService
     private bool _initialStateApplied;
 #endif
 
+#if WINDOWS
     public event Action? ModeChanged;
+#else
+    public event Action? ModeChanged
+    {
+        add
+        {
+        }
+        remove
+        {
+        }
+    }
+#endif
 
     public bool IsSupported => OperatingSystem.IsWindows();
 
@@ -47,10 +73,14 @@ public sealed class WindowService : IWindowService
         if (_window is not null)
         {
             _window.HandlerChanged -= HandleWindowHandlerChanged;
+            _window.Created -= HandleWindowCreated;
+            _window.Activated -= HandleWindowActivated;
         }
 
         _window = window;
         _window.HandlerChanged += HandleWindowHandlerChanged;
+        _window.Created += HandleWindowCreated;
+        _window.Activated += HandleWindowActivated;
         ConfigureNativeWindow();
     }
 
@@ -84,6 +114,7 @@ public sealed class WindowService : IWindowService
 #if WINDOWS
             var presenter = GetOverlappedPresenter();
             presenter.Maximize();
+            ConfigureBorderlessWindowStyle(_windowHandle);
             SetCurrentMode(AppWindowMode.Maximized);
 #else
             ThrowPlatformNotSupported();
@@ -156,9 +187,14 @@ public sealed class WindowService : IWindowService
         });
     }
 
-    public Task CloseAsync()
+    public async Task CloseAsync()
     {
-        return ExecuteOnMainThreadAsync(() =>
+        if (authenticationService.IsAuthenticated)
+        {
+            await authenticationService.LogoutAsync();
+        }
+
+        await ExecuteOnMainThreadAsync(() =>
         {
             var window = _window ??
                 throw new InvalidOperationException(
@@ -171,7 +207,21 @@ public sealed class WindowService : IWindowService
         });
     }
 
+    private void HandleWindowCreated(
+        object? sender,
+        EventArgs eventArgs)
+    {
+        ConfigureNativeWindow();
+    }
+
     private void HandleWindowHandlerChanged(
+        object? sender,
+        EventArgs eventArgs)
+    {
+        ConfigureNativeWindow();
+    }
+
+    private void HandleWindowActivated(
         object? sender,
         EventArgs eventArgs)
     {
@@ -187,6 +237,7 @@ public sealed class WindowService : IWindowService
             return;
         }
 
+        nativeWindow.ExtendsContentIntoTitleBar = false;
         var windowHandle = WindowNative.GetWindowHandle(nativeWindow);
 
         if (windowHandle == nint.Zero)
@@ -200,18 +251,76 @@ public sealed class WindowService : IWindowService
         _appWindow = AppWindow.GetFromWindowId(windowId);
         _windowHandle = windowHandle;
 
+        AlignNativeContentWithWindowTop(
+            nativeWindow.Content,
+            _appWindow.TitleBar.Height);
+        ConfigureNativeTitleBar(_appWindow);
         ConfigureOverlappedPresenter(_appWindow);
         InstallMinimumSizeHook();
+        ConfigureBorderlessWindowStyle(windowHandle);
 
         if (!_initialStateApplied &&
             _appWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.Maximize();
+            ConfigureBorderlessWindowStyle(windowHandle);
             SetCurrentMode(AppWindowMode.Maximized);
             _initialStateApplied = true;
         }
 #endif
     }
+
+#if WINDOWS
+    private static void AlignNativeContentWithWindowTop(
+        object? nativeContent,
+        int titleBarHeight)
+    {
+        if (nativeContent is Microsoft.UI.Xaml.FrameworkElement root)
+        {
+            root.Margin = new Microsoft.UI.Xaml.Thickness(
+                0,
+                -Math.Max(0, titleBarHeight),
+                0,
+                0);
+            Canvas.SetZIndex(root, 0);
+        }
+
+        DisableNativeTitleBarPadding(nativeContent);
+    }
+
+    private static void DisableNativeTitleBarPadding(
+        object? nativeContent)
+    {
+        if (nativeContent is not
+            Microsoft.UI.Xaml.DependencyObject root)
+        {
+            return;
+        }
+
+        DisableNativeTitleBarPadding(root);
+    }
+
+    private static void DisableNativeTitleBarPadding(
+        Microsoft.UI.Xaml.DependencyObject element)
+    {
+        if (element is NavigationView navigationView)
+        {
+            navigationView.IsTitleBarAutoPaddingEnabled = false;
+            navigationView.Margin =
+                new Microsoft.UI.Xaml.Thickness(0);
+            navigationView.Padding =
+                new Microsoft.UI.Xaml.Thickness(0);
+        }
+
+        var childCount = VisualTreeHelper.GetChildrenCount(element);
+
+        for (var index = 0; index < childCount; index++)
+        {
+            DisableNativeTitleBarPadding(
+                VisualTreeHelper.GetChild(element, index));
+        }
+    }
+#endif
 
     private Task ExecuteOnMainThreadAsync(Action action)
     {
@@ -254,6 +363,7 @@ public sealed class WindowService : IWindowService
                 "The Windows overlapped presenter is unavailable.");
 
         ConfigureOverlappedPresenter(appWindow);
+        ConfigureBorderlessWindowStyle(_windowHandle);
         return presenter;
     }
 
@@ -271,6 +381,82 @@ public sealed class WindowService : IWindowService
         presenter.IsMinimizable = true;
         presenter.IsAlwaysOnTop = false;
         presenter.SetBorderAndTitleBar(false, false);
+    }
+
+    private static void ConfigureNativeTitleBar(AppWindow appWindow)
+    {
+        if (!AppWindowTitleBar.IsCustomizationSupported())
+        {
+            return;
+        }
+
+        var titleBar = appWindow.TitleBar;
+        var transparent = Microsoft.UI.Colors.Transparent;
+
+        titleBar.ExtendsContentIntoTitleBar = false;
+        titleBar.BackgroundColor = transparent;
+        titleBar.InactiveBackgroundColor = transparent;
+        titleBar.ButtonBackgroundColor = transparent;
+        titleBar.ButtonInactiveBackgroundColor = transparent;
+        titleBar.SetDragRectangles([]);
+    }
+
+    private static void ConfigureBorderlessWindowStyle(
+        nint windowHandle)
+    {
+        if (windowHandle == nint.Zero)
+        {
+            return;
+        }
+
+        var currentStyle = GetWindowLongPtr(
+            windowHandle,
+            GwlStyle);
+        var updatedStyle = new nint(
+            (currentStyle.ToInt64() &
+             ~WsCaption &
+             ~WsSystemMenu));
+
+        if (updatedStyle != currentStyle)
+        {
+            Marshal.SetLastPInvokeError(0);
+            var previousStyle = SetWindowLongPtr(
+                windowHandle,
+                GwlStyle,
+                updatedStyle);
+            var error = Marshal.GetLastPInvokeError();
+
+            if (previousStyle == nint.Zero &&
+                error != 0)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    $"Native caption removal failed with Win32 error {error}.");
+            }
+        }
+
+        if (!SetWindowPos(
+                windowHandle,
+                nint.Zero,
+                0,
+                0,
+                0,
+                0,
+                SwpNoSize |
+                SwpNoMove |
+                SwpNoZOrder |
+                SwpNoActivate |
+                SwpFrameChanged))
+        {
+            System.Diagnostics.Debug.WriteLine(
+                "Native window frame refresh failed.");
+        }
+
+        var borderColor = DwmColorNone;
+        _ = DwmSetWindowAttribute(
+            windowHandle,
+            DwmWindowAttributeBorderColor,
+            ref borderColor,
+            sizeof(uint));
     }
 
     private void SetCurrentMode(AppWindowMode mode)
@@ -405,6 +591,43 @@ public sealed class WindowService : IWindowService
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint windowHandle);
+
+    [DllImport(
+        "user32.dll",
+        EntryPoint = "GetWindowLongPtrW",
+        SetLastError = true)]
+    private static extern nint GetWindowLongPtr(
+        nint windowHandle,
+        int index);
+
+    [DllImport(
+        "user32.dll",
+        EntryPoint = "SetWindowLongPtrW",
+        SetLastError = true)]
+    private static extern nint SetWindowLongPtr(
+        nint windowHandle,
+        int index,
+        nint newValue);
+
+    [DllImport(
+        "user32.dll",
+        SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(
+        nint windowHandle,
+        nint insertAfter,
+        int x,
+        int y,
+        int width,
+        int height,
+        uint flags);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(
+        nint windowHandle,
+        int attribute,
+        ref uint attributeValue,
+        int attributeSize);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

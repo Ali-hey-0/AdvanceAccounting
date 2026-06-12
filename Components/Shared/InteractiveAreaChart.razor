@@ -68,7 +68,7 @@
     {
         <div class="chart-stage">
             <svg class="area-chart-svg"
-                 viewBox="@($"0 0 {ChartWidth:0} {ChartHeight:0}")"
+                 viewBox="@ChartViewBox"
                  preserveAspectRatio="xMidYMid meet"
                  role="img"
                  aria-label="@AriaLabel"
@@ -107,13 +107,13 @@
                 @foreach (var tick in _yTicks)
                 {
                     <g class="chart-grid-line" @key="tick.Value">
-                        <line x1="@PlotLeft"
-                              y1="@tick.Y"
-                              x2="@(ChartWidth - PlotRight)"
-                              y2="@tick.Y" />
+                        <line x1="@FormatSvg(PlotLeft)"
+                              y1="@FormatSvg(tick.Y)"
+                              x2="@FormatSvg(ChartWidth - PlotRight)"
+                              y2="@FormatSvg(tick.Y)" />
                         <foreignObject x="0"
-                                       y="@(tick.Y - 10)"
-                                       width="@(PlotLeft - 10)"
+                                       y="@FormatSvg(tick.Y - 10)"
+                                       width="@FormatSvg(PlotLeft - 10)"
                                        height="20">
                             <div xmlns="http://www.w3.org/1999/xhtml"
                                  class="chart-axis-label-html chart-axis-label-y">
@@ -135,23 +135,23 @@
                 @if (_activePlotPoint is not null)
                 {
                     <line class="chart-crosshair"
-                          x1="@_activePlotPoint.X"
-                          y1="@PlotTop"
-                          x2="@_activePlotPoint.X"
-                          y2="@(ChartHeight - PlotBottom)" />
+                          x1="@FormatSvg(_activePlotPoint.X)"
+                          y1="@FormatSvg(PlotTop)"
+                          x2="@FormatSvg(_activePlotPoint.X)"
+                          y2="@FormatSvg(ChartHeight - PlotBottom)" />
                 }
 
                 @foreach (var point in _plotPoints)
                 {
                     <g class="@GetNodeClass(point)"
-                       @key="point.Point.Key">
+                       @key="point.NodeRenderKey">
                         <circle class="chart-node-visible"
-                                cx="@point.X"
-                                cy="@point.Y"
+                                cx="@FormatSvg(point.X)"
+                                cy="@FormatSvg(point.Y)"
                                 r="4.5" />
                         <circle class="chart-node-hitbox"
-                                cx="@point.X"
-                                cy="@point.Y"
+                                cx="@FormatSvg(point.X)"
+                                cy="@FormatSvg(point.Y)"
                                 r="20"
                                 tabindex="0"
                                 aria-label="@GetPointAriaLabel(point.Point)"
@@ -162,10 +162,11 @@
 
                 @foreach (var point in GetLabelPoints())
                 {
-                    <foreignObject x="@(point.X - 44)"
-                                   y="@(ChartHeight - 31)"
+                    <foreignObject x="@FormatSvg(point.X - 44)"
+                                   y="@FormatSvg(ChartHeight - 31)"
                                    width="88"
-                                   height="22">
+                                   height="22"
+                                   @key="point.LabelRenderKey">
                         <div xmlns="http://www.w3.org/1999/xhtml"
                              class="chart-axis-label-html chart-axis-label-x">
                              @GetAxisLabel(point.Point)
@@ -176,11 +177,11 @@
                 @foreach (var point in _plotPoints)
                 {
                     <rect class="chart-trackpad-zone"
-                          x="@GetTrackpadStart(point)"
-                          y="@PlotTop"
-                          width="@GetTrackpadWidth(point)"
-                          height="@(ChartHeight - PlotTop - PlotBottom)"
-                          @key="point.Point.Key"
+                          x="@FormatSvg(GetTrackpadStart(point))"
+                          y="@FormatSvg(PlotTop)"
+                          width="@FormatSvg(GetTrackpadWidth(point))"
+                          height="@FormatSvg(ChartHeight - PlotTop - PlotBottom)"
+                          @key="point.TrackRenderKey"
                           @onmouseenter="args => ActivatePoint(point, args)"
                           @onmousemove="args => ActivatePoint(point, args)" />
                 }
@@ -210,6 +211,10 @@
     private const double PlotRight = 20d;
     private const double PlotTop = 24d;
     private const double PlotBottom = 44d;
+
+    private static string ChartViewBox =>
+        FormattableString.Invariant(
+            $"0 0 {ChartWidth:0} {ChartHeight:0}");
 
     private readonly string _chartId = $"chart-{Guid.NewGuid():N}";
     private IReadOnlyList<PlotPoint> _plotPoints = [];
@@ -510,7 +515,17 @@
     private sealed record PlotPoint(
         ChartPoint Point,
         double X,
-        double Y);
+        double Y)
+    {
+        public string NodeRenderKey =>
+            $"node:{Point.Key}";
+
+        public string LabelRenderKey =>
+            $"label:{Point.Key}";
+
+        public string TrackRenderKey =>
+            $"track:{Point.Key}";
+    }
 
     private sealed record AxisTick(
         decimal Value,

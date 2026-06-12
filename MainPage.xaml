@@ -5,14 +5,23 @@
              xmlns:components="clr-namespace:AdvancedAccounting.Components"
              x:Class="AdvancedAccounting.MainPage"
              Shell.NavBarIsVisible="False"
+             Padding="0"
              BackgroundColor="#F8FAFC">
 
-    <BlazorWebView x:Name="blazorWebView"
-                   HostPage="wwwroot/index.html"
-                   BackgroundColor="#F8FAFC">
-        <BlazorWebView.RootComponents>
-            <RootComponent Selector="#app" ComponentType="{x:Type components:Routes}" />
-        </BlazorWebView.RootComponents>
-    </BlazorWebView>
+    <Grid Padding="0"
+          Margin="0"
+          RowSpacing="0"
+          ColumnSpacing="0">
+        <BlazorWebView x:Name="blazorWebView"
+                       HostPage="wwwroot/index.html"
+                       Margin="0"
+                       HorizontalOptions="Fill"
+                       VerticalOptions="Fill"
+                       BackgroundColor="#F8FAFC">
+            <BlazorWebView.RootComponents>
+                <RootComponent Selector="#app" ComponentType="{x:Type components:Routes}" />
+            </BlazorWebView.RootComponents>
+        </BlazorWebView>
+    </Grid>
 
 </ContentPage>

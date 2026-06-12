@@ -48,29 +48,148 @@
         </div>
     }
 
-    <section class="panel inventory-toolbar">
-        <label class="search-box">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-4-4" />
-            </svg>
-            <input type="search"
-                   value="@_searchTerm"
-                   placeholder="@T("SearchProductPlaceholder")"
-                   @oninput="SearchChangedAsync" />
-        </label>
-
-        <div class="toolbar-summary">
-            <span>
+    <section class="panel inventory-filter-panel">
+        <div class="inventory-filter-heading">
+            <div>
+                <p class="panel-title">
+                    @T("InventoryAdvancedFilters")
+                </p>
+                <p class="panel-subtitle">
+                    @T("InventoryAdvancedFiltersHint")
+                </p>
+            </div>
+            <span class="count-badge">
                 @string.Format(
                     T("ProductsCount"),
                     Number(_totalCount))
             </span>
-            <button class="text-button"
+        </div>
+
+        <div class="inventory-filter-grid">
+            <div class="field-group inventory-search-field">
+                <label for="inventory-search">@T("Search")</label>
+                <div class="search-box">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="m20 20-4-4" />
+                    </svg>
+                    <input id="inventory-search"
+                           type="search"
+                           value="@_searchTerm"
+                           placeholder="@T("SearchProductPlaceholder")"
+                           @oninput="SearchChangedAsync" />
+                </div>
+            </div>
+
+            <div class="field-group">
+                <label for="inventory-status">
+                    @T("OperationalStatus")
+                </label>
+                <InputSelect id="inventory-status"
+                             class="form-control-erp"
+                             @bind-Value="_operationalStatus">
+                    <option value="@InventoryOperationalStatus.All">
+                        @T("AllStatuses")
+                    </option>
+                    <option value="@InventoryOperationalStatus.Active">
+                        @T("Active")
+                    </option>
+                    <option value="@InventoryOperationalStatus.Inactive">
+                        @T("Inactive")
+                    </option>
+                </InputSelect>
+            </div>
+
+            <div class="field-group">
+                <label for="inventory-min-stock">
+                    @T("MinimumStock")
+                </label>
+                <InputNumber id="inventory-min-stock"
+                             class="form-control-erp"
+                             inputmode="decimal"
+                             min="0"
+                             step="0.01"
+                             @bind-Value="_minimumStock" />
+            </div>
+
+            <div class="field-group">
+                <label for="inventory-max-stock">
+                    @T("MaximumStock")
+                </label>
+                <InputNumber id="inventory-max-stock"
+                             class="form-control-erp"
+                             inputmode="decimal"
+                             min="0"
+                             step="0.01"
+                             @bind-Value="_maximumStock" />
+            </div>
+
+            <label class="checkbox-field inventory-date-toggle">
+                <input type="checkbox" @bind="_useDateRange" />
+                <span>
+                    <strong>@T("UseDateRange")</strong>
+                    <small>@T("DateField")</small>
+                </span>
+            </label>
+
+            @if (_useDateRange)
+            {
+                <div class="field-group">
+                    <label for="inventory-date-field">
+                        @T("DateField")
+                    </label>
+                    <InputSelect id="inventory-date-field"
+                                 class="form-control-erp"
+                                 @bind-Value="_dateField">
+                        <option value="@InventoryDateField.CreatedAt">
+                            @T("CreatedDate")
+                        </option>
+                        <option value="@InventoryDateField.UpdatedAt">
+                            @T("ModifiedDate")
+                        </option>
+                    </InputSelect>
+                </div>
+
+                <div class="field-group">
+                    <label for="inventory-start-date">
+                        @T("StartDate")
+                    </label>
+                    <LocalizedDateInput
+                        Id="inventory-start-date"
+                        Value="_filterStartDate"
+                        ValueChanged="HandleStartDateChanged" />
+                </div>
+
+                <div class="field-group">
+                    <label for="inventory-end-date">
+                        @T("EndDate")
+                    </label>
+                    <LocalizedDateInput
+                        Id="inventory-end-date"
+                        Value="_filterEndDate"
+                        ValueChanged="HandleEndDateChanged" />
+                </div>
+            }
+        </div>
+
+        <div class="inventory-filter-actions">
+            <button class="secondary-button"
+                    type="button"
+                    disabled="@_isLoading"
+                    @onclick="ClearFiltersAsync">
+                @T("ClearFilters")
+            </button>
+            <button class="secondary-button"
                     type="button"
                     disabled="@_isLoading"
                     @onclick="RefreshProductsAsync">
                 @T("RefreshList")
+            </button>
+            <button class="primary-button"
+                    type="button"
+                    disabled="@_isLoading"
+                    @onclick="ApplyFiltersAsync">
+                @(_isLoading ? T("Loading") : T("ApplyFilters"))
             </button>
         </div>
     </section>
@@ -93,16 +212,16 @@
                     </svg>
                 </div>
                 <p class="empty-title">
-                    @(string.IsNullOrWhiteSpace(_searchTerm)
+                    @(!HasActiveFilters
                         ? T("NoProducts")
                         : T("NoSearchResults"))
                 </p>
                 <p class="empty-copy">
-                    @(string.IsNullOrWhiteSpace(_searchTerm)
+                    @(!HasActiveFilters
                         ? T("CreateFirstProduct")
                         : T("TryDifferentSearch"))
                 </p>
-                @if (string.IsNullOrWhiteSpace(_searchTerm) &&
+                @if (!HasActiveFilters &&
                     AuthenticationService.IsManager)
                 {
                     <button class="primary-button"
@@ -379,6 +498,8 @@
                         <label for="product-barcodes">@T("Barcodes")</label>
                         <InputTextArea id="product-barcodes"
                                        class="form-control-erp compact-textarea"
+                                       inputmode="numeric"
+                                       data-barcode-input="true"
                                        placeholder="@T("BarcodesPlaceholder")"
                                        @bind-Value="_productForm.BarcodesText" />
                         <button class="secondary-button"
@@ -547,6 +668,16 @@
     private Product? _editingProduct;
     private Product? _productPendingDelete;
     private string _searchTerm = string.Empty;
+    private DateTime _filterStartDate =
+        DateTime.Today.AddMonths(-1);
+    private DateTime _filterEndDate = DateTime.Today;
+    private InventoryDateField _dateField =
+        InventoryDateField.CreatedAt;
+    private InventoryOperationalStatus _operationalStatus =
+        InventoryOperationalStatus.All;
+    private double? _minimumStock;
+    private double? _maximumStock;
+    private bool _useDateRange;
     private string? _errorMessage;
     private string? _successMessage;
     private string? _modalErrorMessage;
@@ -562,6 +693,13 @@
     private CancellationTokenSource? _searchDebounce;
 
     private List<Product> FilteredProducts => _products;
+
+    private bool HasActiveFilters =>
+        !string.IsNullOrWhiteSpace(_searchTerm) ||
+        _useDateRange ||
+        _minimumStock.HasValue ||
+        _maximumStock.HasValue ||
+        _operationalStatus != InventoryOperationalStatus.All;
 
     protected override async Task OnInitializedAsync()
     {
@@ -592,15 +730,14 @@
 
         try
         {
-            var normalizedSearch = _searchTerm
-                .Trim()
-                .ToUpperInvariant();
+            ValidateFilterInputs();
+            var filters = BuildFilters();
             var cacheKey =
-                $"inventory:page:{_pageIndex}:{normalizedSearch}";
+                BuildInventoryCacheKey(filters);
             var page = await UiStateCache.GetOrCreateAsync(
                 cacheKey,
                 () => ProductRepository.GetPagedAsync(
-                    _searchTerm,
+                    filters,
                     _pageIndex,
                     PageSize),
                 TimeSpan.FromSeconds(30),
@@ -649,6 +786,106 @@
         }
         catch (OperationCanceledException)
         {
+        }
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        _pageIndex = 1;
+
+        try
+        {
+            ValidateFilterInputs();
+            await LoadProductsAsync(forceRefresh: true);
+        }
+        catch (Exception exception)
+        {
+            _errorMessage = exception.Message;
+        }
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        _searchDebounce?.Cancel();
+        _searchTerm = string.Empty;
+        _useDateRange = false;
+        _dateField = InventoryDateField.CreatedAt;
+        _filterStartDate = DateTime.Today.AddMonths(-1);
+        _filterEndDate = DateTime.Today;
+        _minimumStock = null;
+        _maximumStock = null;
+        _operationalStatus = InventoryOperationalStatus.All;
+        _pageIndex = 1;
+        await LoadProductsAsync(forceRefresh: true);
+    }
+
+    private Task HandleStartDateChanged(DateTime value)
+    {
+        _filterStartDate = value.Date;
+        return Task.CompletedTask;
+    }
+
+    private Task HandleEndDateChanged(DateTime value)
+    {
+        _filterEndDate = value.Date;
+        return Task.CompletedTask;
+    }
+
+    private InventoryFilterParams BuildFilters()
+    {
+        return new InventoryFilterParams
+        {
+            SearchQuery = _searchTerm,
+            DateFrom = _useDateRange
+                ? _filterStartDate.Date
+                : null,
+            DateTo = _useDateRange
+                ? _filterEndDate.Date
+                : null,
+            DateField = _dateField,
+            MinimumStock = _minimumStock,
+            MaximumStock = _maximumStock,
+            OperationalStatus = _operationalStatus
+        };
+    }
+
+    private string BuildInventoryCacheKey(
+        InventoryFilterParams filters)
+    {
+        var invariant =
+            System.Globalization.CultureInfo.InvariantCulture;
+
+        return string.Join(
+            ':',
+            "inventory",
+            "page",
+            _pageIndex.ToString(invariant),
+            (filters.SearchQuery ?? string.Empty)
+                .Trim()
+                .ToUpperInvariant(),
+            filters.DateFrom?.ToString("yyyyMMdd", invariant) ?? "-",
+            filters.DateTo?.ToString("yyyyMMdd", invariant) ?? "-",
+            ((int)filters.DateField).ToString(invariant),
+            filters.MinimumStock?.ToString("R", invariant) ?? "-",
+            filters.MaximumStock?.ToString("R", invariant) ?? "-",
+            ((int)filters.OperationalStatus).ToString(invariant));
+    }
+
+    private void ValidateFilterInputs()
+    {
+        if (_useDateRange &&
+            _filterStartDate.Date > _filterEndDate.Date)
+        {
+            throw new InvalidOperationException(
+                T("InvalidDateRange"));
+        }
+
+        if (_minimumStock.HasValue &&
+            _maximumStock.HasValue &&
+            _minimumStock.Value > _maximumStock.Value)
+        {
+            throw new InvalidOperationException(
+                T("InvalidStockRange"));
         }
     }
 
